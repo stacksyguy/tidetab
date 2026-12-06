@@ -1,0 +1,46 @@
+name: Build TideTab Windows Installer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout TideTab
+        uses: actions/checkout@v4
+
+      - name: Install Inno Setup
+        run: choco install innosetup -y
+
+      - name: Compile installer
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $compiler = Get-ChildItem `
+            "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", `
+            "$env:ProgramFiles\Inno Setup *\ISCC.exe" `
+            -ErrorAction SilentlyContinue |
+            Sort-Object FullName -Descending |
+            Select-Object -First 1
+
+          if (-not $compiler) {
+            throw "Inno Setup compiler not found"
+          }
+
+          & $compiler.FullName "TideTab.iss"
+
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: TideTab-Windows-Installer
+          path: windows/output/TideTab-Setup.exe
+          if-no-files-found: error
