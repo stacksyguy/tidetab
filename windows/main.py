@@ -1,3 +1,9 @@
+import sys, json, time, math, os
+
+# Set Chromium flags before importing any Qt WebEngine modules.
+_flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
+if "--disable-smooth-scrolling" not in _flags and "--enable-smooth-scrolling" not in _flags:
+    os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (_flags + " --enable-smooth-scrolling").strip()
 from home_page import HomePage, is_home, render, remember_favicon, local_font_css
 from platform_support import data_root, launch_browser, secret
 from completion import Completion, Switch
@@ -5,7 +11,11 @@ from startup import remembered_profiles, mark_used
 from developer_tools import DevToolsMixin
 from extras import Extras
 from essentials import Essentials
-import sys, json, time, math
+from tab_groups import TabGroups
+from bookmark_ui import BookmarkTools
+from bookmark_model import migrate
+from cloud_sync import CloudSync
+
 from pathlib import Path
 from urllib.parse import quote_plus, urlsplit
 from PyQt6 import sip
@@ -58,7 +68,7 @@ class FluidTabs(QTabBar):
         return QSize(self.widths.get(self.tabData(i),self.target_width(self.tabData(i))),36)
     def minimumTabSizeHint(self,i): return QSize(min(76,self.widths.get(self.tabData(i),self.target_width(self.tabData(i)))),36)
     def sizeHint(self):
-        return QSize(sum(self.tabSizeHint(i).width() for i in range(self.count())),36)
+        return QSize(sum(self.tabSizeHint(i).width() for i in range(self.count()) if self.isTabVisible(i)),36)
     def minimumSizeHint(self):
         return QSize(min(76,self.sizeHint().width()),36)
     def wake(self,*args):
@@ -116,9 +126,12 @@ class FluidTabs(QTabBar):
             if self.dragging:
                 self.drag_x=x-self.grab_offset
                 center=self.drag_x+self.tabRect(i).width()/2
-                for j in (i-1,i+1):
+                left=next((j for j in range(i-1,-1,-1) if self.isTabVisible(j)),-1); right=next((j for j in range(i+1,self.count()) if self.isTabVisible(j)),self.count())
+                for j in (left,right):
                     if 0<=j<self.count() and (self.tabData(j) in self.pins)==(self.drag_key in self.pins):
                         if (j<i and center<self.tabRect(j).center().x()) or (j>i and center>self.tabRect(j).center().x()):
+                            if hasattr(self,'owner'):
+                                self.drop_group=self.owner.group_members.get(self.tabData(j)); self.crossed_group=True
                             self.slide_move(i,j); break
                 self.update(); return
         super().mouseMoveEvent(e)
@@ -128,21 +141,25 @@ class FluidTabs(QTabBar):
         if i>=0 and (e.button()==Qt.MouseButton.MiddleButton or (e.button()==Qt.MouseButton.LeftButton and self.tabData(i) not in self.pins and e.position().x()>self.tabRect(i).right()-29)):
             self.tabCloseRequested.emit(i); return
         if i>=0 and e.button()==Qt.MouseButton.LeftButton:
-            self.drag_key=self.tabData(i); self.press_x=e.position().x(); self.grab_offset=self.press_x-self.tabRect(i).x(); self.dragging=False
+            self.drag_key=self.tabData(i); self.press_x=e.position().x(); self.grab_offset=self.press_x-self.tabRect(i).x(); self.dragging=False; self.crossed_group=False; self.drop_group=None
         super().mousePressEvent(e)
     def mouseReleaseEvent(self,e):
         if e.button()==Qt.MouseButton.LeftButton and self.drag_key is not None:
             i=self.index_for(self.drag_key)
             if self.dragging and self.motion and i>=0:self.offsets[self.drag_key]=self.drag_x-self.tabRect(i).x()
-            self.drag_key=None; self.dragging=False; self.wake()
+            was_drag=self.dragging; crossed=getattr(self,'crossed_group',False); target=getattr(self,'drop_group',None); self.drag_key=None; self.dragging=False; self.wake()
+            if was_drag and crossed and i>=0 and hasattr(self,'owner'):
+                v=self.owner.tabs.widget(i)
+                if self.owner.group_for(v)!=target:self.owner.assign_group(v,target)
+                else:self.owner.save()
         super().mouseReleaseEvent(e)
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
         bg,panel,fg,muted,accent=self.colors
         p.fillRect(self.rect(),QColor(bg)); p.setFont(self.font())
-        order=list(range(self.count()))
+        order=[i for i in range(self.count()) if self.isTabVisible(i)]
         drag=self.index_for(self.drag_key) if self.dragging else -1
-        if drag>=0:order.remove(drag); order.append(drag)
+        if drag in order:order.remove(drag); order.append(drag)
         for i in order:
             r=self.tabRect(i); key=self.tabData(i)
             if self.motion:r.translate(round(self.drag_x-r.x() if i==drag else self.offsets.get(key,0)),0)
@@ -156,6 +173,8 @@ class FluidTabs(QTabBar):
                 path=QPainterPath(); path.moveTo(x,y+h); path.quadTo(x+8,y+h,x+8,y+h-8); path.lineTo(x+8,y+10); path.quadTo(x+8,y+2,x+16,y+2); path.lineTo(x+w-16,y+2); path.quadTo(x+w-8,y+2,x+w-8,y+10); path.lineTo(x+w-8,y+h-8); path.quadTo(x+w-8,y+h,x+w,y+h); path.closeSubpath(); p.fillPath(path,QColor(panel))
             else:
                 c=QColor(accent); c.setAlphaF(.65*self.fade.get(i,0)); p.setBrush(c); p.drawRoundedRect(QRectF(x+4,y+3,w-8,h-6),9,9)
+            color=getattr(self,'group_colors',{}).get(key)
+            if color:p.setBrush(QColor(color)); p.drawRoundedRect(QRectF(x+12,y+h-4,max(0,w-24),3),1.5,1.5)
             if key in self.pins:
                 icon=self.tabIcon(i)
                 if icon.isNull():icon=self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
@@ -202,7 +221,11 @@ class TabDeck(QWidget):
         self.b.updateGeometry(); self.b.wake(); self.select(self.b.currentIndex())
     def currentWidget(self):return self.stack.currentWidget()
     def currentIndex(self):return self.b.currentIndex()
-    def setCurrentIndex(self,i):self.b.setCurrentIndex(i); self.select(i)
+    def setCurrentIndex(self,i):
+        if 0<=i<self.count() and not self.b.isTabVisible(i) and hasattr(self.b,'owner'):
+            owner=self.b.owner; g=owner.group_for(self.widget(i))
+            if g in owner.group_defs:owner.group_defs[g]['collapsed']=False; owner.refresh_groups()
+        self.b.setCurrentIndex(i); self.select(i)
     def count(self):return self.stack.count()
     def widget(self,i):return self.stack.widget(i)
     def indexOf(self,w):return self.stack.indexOf(w)
@@ -342,7 +365,7 @@ class DownloadButton(QToolButton):
             total=sum(max(0,r.totalBytes()) for r in active); received=sum(r.receivedBytes() for r in active); p.setPen(QPen(QColor('#69d9c6'),2)); p.drawArc(QRectF(2,2,28,28),90*16,-int(360*16*min(1,received/total)) if total else -90*16)
         p.end()
 
-class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
+class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion):
     def __init__(self, root, host, restore_switch=False):
         super().__init__(host.pages); self.setWindowFlags(Qt.WindowType.Widget); self.host=host; self.root=root; self.state_file=root/'state.json'; self.retiring=False; self.state=json.loads(json.dumps(DEFAULT))
         try:
@@ -355,6 +378,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
                 self.state['tabs']=[x for x in self.state['tabs'] if isinstance(x,str)]
                 self.state['minutes']=max(1,self.state['minutes'])
         except (OSError,ValueError): pass
+        migrate(self.state)
         self.state.setdefault('website_theme','Follow browser'); self.state.setdefault('light_sites',[]); self.state.setdefault('reading_font',False); self.state.setdefault('reading_spacing',True)
         self.original_font=QFont(QApplication.instance().font())
         self.state.setdefault('reading_family','OpenDyslexic'); self.state.setdefault('interface_font','System default'); self.state.setdefault('interface_size',13)
@@ -363,7 +387,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.50.2 Beta'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.51.0-dev.2'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -375,7 +399,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         self.nav_actions['Save']=self.bar.addAction('Save',self.bookmark)
         self.download_button=DownloadButton(self); self.bar.addWidget(self.download_button); self.download_button.clicked.connect(self.download_manager); self.download_popup=None
         self.menu_buttons={}; self.menus={}
-        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',lambda:self.shelf('bookmarks')),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen)]),('Workspace','Workspace — tab and reading tools',[('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
+        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',self.bookmark_folders),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen)]),('Workspace','Workspace — tab and reading tools',[('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
         for name,tip,items in groups:
             button=TideMenuButton(self) if name=='Menu' else QToolButton(); button.setText(name if name!='Menu' else ''); button.setToolTip(tip); button.setAccessibleName(name); button.setFixedSize(32,32); button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             menu=RoundedMenu(self); heading=QLabel(name if name!='Menu' else 'TideTab'); heading.setContentsMargins(12,5,12,5); heading.setStyleSheet('font-weight:600;'); menu.items.addWidget(heading)
@@ -387,14 +411,17 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         for button in self.bar.findChildren(QToolButton)+[self.tabs.cornerWidget()]:
             button.setCursor(Qt.CursorShape.PointingHandCursor); button._motion=HoverOverlay(button,self)
         self.nav_actions['New tab'].setVisible(False)
-        self.init_essentials(); self.init_completion(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
+        self.init_essentials(); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
         saved_pins=self.state.get('pinned_tabs',[])
         if not isinstance(saved_pins,list):saved_pins=[]
+        memberships=self.state.get('tab_group_membership',[])
+        if not isinstance(memberships,list):memberships=[]
         for index,url in enumerate(urls or [self.home_url()]):
             v=self.new_tab(url)
             if urls and index in saved_pins:self.set_pinned(v,True)
-        self.tabs.setCurrentIndex(min(self.tabs.count()-1,max(0,self.state.get('active_tab',0) if isinstance(self.state.get('active_tab',0),int) else 0))); self.restoring=False; self.timer=QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(10000)
-        for key,fn in [('Ctrl+Shift+N',lambda:self.launch_mode('--private')),('Ctrl+Shift+B',self.toggle_bookmarks),('Ctrl+D',self.bookmark),('Ctrl+T',lambda:self.new_tab(self.home_url())),('Ctrl+L',self.address.setFocus),('Ctrl+W',lambda:self.close_tab(self.tabs.currentIndex())),('Ctrl+Shift+T',self.reopen),('Ctrl+F',self.find_page),('Ctrl+H',lambda:self.shelf('history')),('Ctrl+J',self.download_manager),('Ctrl+Shift+S',self.split_screen),('F9',self.focus_mode),('F12',self.toggle_devtools),('Ctrl+Shift+I',self.toggle_devtools),('Ctrl+U',self.view_source),('Ctrl+Shift+C',lambda:self.open_devtools(inspect=True)),('Ctrl++',lambda:self.zoom_page(.1)),('Ctrl+=',lambda:self.zoom_page(.1)),('Ctrl+-',lambda:self.zoom_page(-.1)),('Ctrl+0',self.zoom_page)]:
+            elif urls and index<len(memberships):self.restore_group(v,memberships[index])
+        self.tabs.setCurrentIndex(min(self.tabs.count()-1,max(0,self.state.get('active_tab',0) if isinstance(self.state.get('active_tab',0),int) else 0))); self.restoring=False; self.refresh_groups(); self.timer=QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(10000); self.init_cloud()
+        for key,fn in [('Ctrl+Shift+N',lambda:self.launch_mode('--private')),('Ctrl+Shift+B',self.toggle_bookmarks),('Ctrl+D',self.bookmark),('Ctrl+Shift+O',self.bookmark_folders),('Ctrl+T',lambda:self.new_tab(self.home_url())),('Ctrl+L',self.address.setFocus),('Ctrl+W',lambda:self.close_tab(self.tabs.currentIndex())),('Ctrl+Shift+T',self.reopen),('Ctrl+F',self.find_page),('Ctrl+H',lambda:self.shelf('history')),('Ctrl+J',self.download_manager),('Ctrl+Shift+S',self.split_screen),('F9',self.focus_mode),('F12',self.toggle_devtools),('Ctrl+Shift+I',self.toggle_devtools),('Ctrl+U',self.view_source),('Ctrl+Shift+C',lambda:self.open_devtools(inspect=True)),('Ctrl++',lambda:self.zoom_page(.1)),('Ctrl+=',lambda:self.zoom_page(.1)),('Ctrl+-',lambda:self.zoom_page(-.1)),('Ctrl+0',self.zoom_page)]:
             from PyQt6.QtGui import QShortcut,QKeySequence
             s=QShortcut(QKeySequence(key),self); s.activated.connect(fn)
     def open_group(self,name):
@@ -410,7 +437,9 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
     def current(self): return self.tabs.currentWidget()
     def save(self):
         if PRIVATE or self.retiring or getattr(self,'restoring',False):return True
-        self.state['tabs']=[(self.tabs.widget(i).url().toString() or self.tabs.widget(i).page().requestedUrl().toString()) for i in range(self.tabs.count()) if self.tabs.widget(i) not in self.closing]; self.state['active_tab']=max(0,self.tabs.currentIndex()); self.state['pinned_tabs']=[i for i,v in enumerate([self.tabs.widget(j) for j in range(self.tabs.count()) if self.tabs.widget(j) not in self.closing]) if v in self.pinned]
+        views=[self.tabs.widget(i) for i in range(self.tabs.count()) if self.tabs.widget(i) not in self.closing]
+        self.state['tabs']=[v.url().toString() or v.page().requestedUrl().toString() for v in views]; self.state['active_tab']=views.index(self.current()) if self.current() in views else 0; self.state['pinned_tabs']=[i for i,v in enumerate(views) if v in self.pinned]
+        self.state['tab_groups'],self.state['tab_group_membership']=self.group_snapshot(views)
         try:
             payload=json.dumps(self.state,indent=2)
             if getattr(self,'_saved_payload',None)==payload:return True
@@ -440,6 +469,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
     def changed(self,i):
         if self.retiring:return
         v=self.current()
+        if v and not getattr(self,'restoring',False) and hasattr(self,'group_defs') and self.group_defs.get(self.group_for(v),{}).get('collapsed'):self.refresh_groups()
         if v: v.touched=time.time(); self.address.setText('' if is_home(self,v.url()) else v.url().toString()); self.fluid.loading=v.loading; self.fluid.update(); self.wave.begin(v.progress) if v.loading else self.wave.reset()
     def loading(self,v,active):
         v.loading=active
@@ -536,9 +566,14 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         i=self.tabs.indexOf(v)
         if i<0:return
         if self.tabs.count()==1: self.new_tab(self.home_url())
+        elif v is self.current() and not any(self.fluid.isTabVisible(j) and self.tabs.widget(j) is not v and self.tabs.widget(j) not in self.closing for j in range(self.tabs.count())):
+            other=next((j for j in range(self.tabs.count()) if self.tabs.widget(j) is not v and self.tabs.widget(j) not in self.closing),None)
+            if other is not None:self.tabs.setCurrentIndex(other)
         if getattr(self,"dev_target",None) is v: self.detach_devtools(); self.dev_dock.hide()
+        g=self.group_members.pop(id(v),None)
         self.tabs.removeTab(i); v.stop(); v.deleteLater()
-        self.save()
+        if g and not self.group_views(g):self.group_defs.pop(g,None)
+        self.refresh_groups(); self.save()
     def tick(self):
         for i in reversed(range(self.tabs.count())):
             v=self.tabs.widget(i)
@@ -548,14 +583,20 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
             if v.page().hasSelection():continue
             if v not in self.closing and v not in self.pinned and v!=self.current() and time.time()-v.touched>=self.state['minutes']*60:
                 u=v.url().toString()
-                if u.startswith(('http://','https://')): self.state['drift'].insert(0,{'url':u,'title':v.title() or u}); self.close_tab(i)
+                if u.startswith(('http://','https://')):
+                    entry={'url':u,'title':v.title() or u}; g=self.group_for(v)
+                    if g in self.group_defs:entry.update(group_id=g,group=dict(self.group_defs[g]))
+                    self.state['drift'].insert(0,entry); self.close_tab(i)
         for i in range(self.tabs.count()):
             v=self.tabs.widget(i); age=max(0,time.time()-v.touched); fraction=min(1,age/max(1,self.state['minutes']*60)); color=QColor(self.palette().color(__import__('PyQt6.QtGui',fromlist=['QPalette']).QPalette.ColorRole.WindowText)); color.setAlphaF(1 if v==self.current() else 1-.55*fraction); self.fluid.setTabTextColor(i,color)
         self.save()
     def bookmark(self):
-        v=self.current(); u=v.url().toString()
+        v=self.current()
+        if not v:return
+        u=v.url().toString()
         if u.startswith(('http://','https://')) and not any(x['url']==u for x in self.state['bookmarks']): self.state['bookmarks'].insert(0,{'url':u,'title':v.title() or u}); self.save(); self.statusBar().showMessage('Saved',2000); self.refresh_bookmarks()
     def shelf(self,key):
+        if key=="bookmarks":return self.bookmark_folders()
         if key=="history":
             from history_ui import show_history
             return show_history(self)
@@ -665,7 +706,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         self.tabs.strip_host.setVisible(not self.focus_active)
         self.bar.setVisible(not self.focus_active)
         self.wave.setVisible(not self.focus_active)
-        self.refresh_bookmarks()
+        self.refresh_bookmarks(); self.refresh_groups()
         self.statusBar().showMessage('Focus mode · Press F9 to exit' if self.focus_active else 'Focus mode off',5000)
         if self.current(): self.current().setFocus()
     def canvas(self):
@@ -678,6 +719,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
         if i<0 or v in self.closing:return
         key=id(v)
         if pinned:
+            if self.group_for(v):self.assign_group(v,None)
             self.pinned.add(v); self.fluid.pins.add(key)
             target=len(self.pinned)-1
         else:
@@ -760,7 +802,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.50.2 Beta · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.51.0-dev.2 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -884,6 +926,7 @@ class Browser(QMainWindow, Extras, DevToolsMixin, Essentials, Completion):
     def retire(self):
         self.retiring=True; self.restoring=True; self.timer.stop(); self.fluid.anim.stop(); self.wave.reset()
         if hasattr(self,'account_timer'):self.account_timer.stop()
+        if hasattr(self,'sync_timer'):self.sync_timer.stop()
         self.detach_devtools(); self.tabs.blockSignals(True)
         # Destroy pages before their owning Chromium profile.
         for view in self.findChildren(QWebEngineView):

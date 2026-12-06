@@ -36,8 +36,7 @@ import sys
 from pathlib import Path
 exe = sys.argv[1]
 exe = ''.join('\\\\' + c if c in '\\"`$' else '%%' if c == '%' else c for c in exe)
-if Path(sys.argv[2]).exists(): sys.exit(0)
-Path(sys.argv[2]).write_text('[Desktop Entry]\nType=Application\nName=TideTab\nComment=Browse the web\nExec="'+exe+'"\nIcon=tidetab\nStartupWMClass=TideTab\nTerminal=false\nCategories=Network;WebBrowser;\nStartupNotify=true\n')
+Path(sys.argv[2]).write_text('[Desktop Entry]\nType=Application\nName=TideTab\nComment=Browse the web\nExec=env -u QT_QUICK_BACKEND -u QSG_RENDER_LOOP QT_QPA_PLATFORMTHEME=xdgdesktopportal "'+exe+'"\nIcon=tidetab\nStartupWMClass=TideTab\nTerminal=false\nCategories=Network;WebBrowser;\nStartupNotify=true\n')
 PY
 command -v secret-tool >/dev/null || echo 'Optional: install secret-tool and enable a desktop keyring for remembered accounts.'
 echo "Installed TideTab. Launch from your application menu or $bin/tidetab"

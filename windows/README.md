@@ -28,3 +28,18 @@ Reading font takes priority on Home and Reader; website reading CSS includes loc
 
 ## 0.50.2 security update
 Ports Linux account security and deletion changes. Close all other TideTab instances before removing a profile. Test with a disposable account. Account deletion requires the deployed delete-account Edge Function and fresh authentication. Local data on other devices is not erased. Platform runtime and installer compilation are untested.
+
+
+## v0.51.0-dev.1
+Experimental native Chromium smooth scrolling enabled. Tab groups and bookmark folders are not yet implemented.
+
+
+## v0.51.0-dev.2 — development build
+
+- Smooth scrolling from dev.1 is unchanged.
+- Right-click any unpinned tab → Add tab to group → New group. Name/color choices and group membership survive a restart. Click the colored group chip beneath the tab strip to collapse or expand; right-click it to edit, add a tab or ungroup. Drag across visible tabs to move between groups. Pinned tabs are separate. Drifted Shelf retains group information.
+- Library → Bookmark manager (Ctrl+Shift+O): nested folders, edit/move/delete, drag into folders, search, Netscape HTML import/export. Existing flat folders migrate automatically; deleting folders moves their bookmarks to the parent. Ctrl+Shift+B toggles the bookmark bar.
+- Menu → Cloud sync: sign in and opt in, select collections. Sync attempts every 30 seconds while running. Shared collections use revision-checked writes; if both sides changed or a new device has different data, choose a collection replacement explicitly. A local recovery copy is written before each pull. No automatic item-level merge. History is opt-in separately.
+- Library → Tabs from other devices opens a copy of a remote session including groups. It does not replace your active tabs. Device snapshots persist in the cloud after disabling sync; deleting the account cascades to its sync rows.
+- Cloud sync uses the existing public.tidetab_sync table and Supabase user session. No service-role key. No password, cookie, local file or wallpaper upload; data is not end-to-end encrypted. URLs can contain private information.
+- Development build: back up your local profile before testing. No live Supabase or native GUI test was performed by the packager.

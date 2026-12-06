@@ -25,8 +25,13 @@ class Essentials:
         m=QMenu(self); m.addAction('Duplicate tab',lambda:self.new_tab(v.url().toString())); m.addAction('Unmute tab' if v.page().isAudioMuted() else 'Mute tab',lambda:v.page().setAudioMuted(not v.page().isAudioMuted()))
         def pin(): self.tabs.setCurrentIndex(self.tabs.indexOf(v)); self.pin()
         m.addAction('Unpin tab' if v in self.pinned else 'Pin tab',pin)
-        m.addAction('Move left',lambda:self.fluid.moveTab(self.tabs.indexOf(v),max(0,self.tabs.indexOf(v)-1)))
-        m.addAction('Move right',lambda:self.fluid.moveTab(self.tabs.indexOf(v),min(self.tabs.count()-1,self.tabs.indexOf(v)+1)))
+        def move_visible(delta):
+            i=self.tabs.indexOf(v); j=i+delta
+            while 0<=j<self.tabs.count() and not self.fluid.isTabVisible(j):j+=delta
+            if 0<=j<self.tabs.count() and (self.tabs.widget(j) in self.pinned)==(v in self.pinned):self.fluid.slide_move(i,j); self.save()
+        m.addAction('Move left',lambda:move_visible(-1))
+        m.addAction('Move right',lambda:move_visible(1))
+        self.add_group_menu(m,v)
         m.addSeparator(); m.addAction('Close tab',lambda:self.close_tab(self.tabs.indexOf(v)))
         def close_others(right=False):
             for w in [self.tabs.widget(j) for j in range(self.tabs.count()) if j!=i and (not right or j>i)]:

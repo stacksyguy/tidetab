@@ -1,7 +1,8 @@
 [Setup]
 AppId=TideTab.Browser
 AppName=TideTab
-AppVersion=0.50.2
+AppVersion=0.51.0-dev.2
+VersionInfoVersion=0.51.0.2
 DefaultDirName={localappdata}\Programs\TideTab
 DefaultGroupName=TideTab
 PrivilegesRequired=lowest

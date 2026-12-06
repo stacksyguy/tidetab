@@ -35,7 +35,7 @@ class Completion(Connected):
             from accounts import accounts_dialog
             self.menus['Menu'].add_item('Tide Account',self.account_popup)
         self.menus['Library'].add_item('Download history',self.download_history)
-        self.menus['Library'].add_item('Bookmark folders',self.bookmark_folders)
+        self.menus['Library'].add_item('Bookmark manager',self.bookmark_folders)
         if '--private' not in sys.argv:self.menus['Library'].add_item('Pocket backup',self.pocket_backup)
     def launch_mode(self,*args):
         if not args: args=('--default',)
@@ -164,6 +164,6 @@ class Completion(Connected):
                     validated[k]=[x for x in data[k] if isinstance(x,dict) and isinstance(x.get('title'),str) and isinstance(x.get('url'),str) and QUrl(x['url']).scheme() in ('http','https')]
                 validated['bookmark_folders']=[x for x in data['bookmark_folders'] if isinstance(x,str)]
                 if QMessageBox.question(self,'Import backup','Replace local bookmarks, folders and drifted shelf?')!=QMessageBox.StandardButton.Yes:return
-                self.state.update(validated); self.save(); self.refresh_bookmarks()
+                self.state.update(validated); self.refresh_bookmarks(); self.save()
             QMessageBox.information(self,'Pocket backup','Transfer complete.')
         except Exception as e:QMessageBox.warning(self,'Pocket backup','Transfer failed. Check password and file. '+str(e))

@@ -32,8 +32,8 @@ def library(browser,key):
             i=QListWidgetItem(); i.setData(Qt.ItemDataRole.UserRole,x); i.setToolTip(x['url']); items.addItem(i)
         n=items.count(); items.setVisible(n>0); empty.setVisible(n==0); empty.setText('No matching pages.' if q else 'No archived pages yet.' if drift else 'No bookmarks yet. Press Ctrl+D to save a page.'); count.setText(f'{n} pages'); selection()
     def open_item(x):
-        browser.new_tab(x['url']);
-        if drift:browser.state[key].remove(x); browser.save()
+        v=browser.new_tab(x['url'])
+        if drift:browser.restore_drift_group(v,x); browser.state[key].remove(x); browser.save()
         d.accept()
     def delete():
         for x in selected():browser.state[key].remove(x)

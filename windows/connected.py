@@ -105,6 +105,7 @@ class Connected:
         menu.add_item('Switch / manage profiles',self.profiles_dialog)
         if self.account_meta:
             menu.add_item('Set / change TideTab password',lambda:password_dialog(self))
+            menu.add_item('Cloud sync',self.sync_dialog)
             menu.add_item('Sign out',self.account_signout)
         if getattr(self,'profile_popup',None):self.profile_popup.hide(); self.profile_popup.deleteLater()
         self.profile_popup=menu; menu.open_at(self.account_button)
@@ -118,6 +119,7 @@ class Connected:
         except Exception as e:QMessageBox.warning(self,'Sign out',str(e));return
         finally:self._account_lock.release()
         (self.account_root/'profile-label.json').write_text(json.dumps({'name':self.account_meta.get('name',''),'email':self.account_meta.get('email','')})); (self.account_root/'account.json').unlink(missing_ok=True); (self.account_root/'avatar.cache').unlink(missing_ok=True); self.account_session=None; self.account_meta={}; self.account_photo(b''); self.account_button.setToolTip('Local profile')
+        if hasattr(self,'_sync_conflicts'):self._sync_conflicts.clear(); self._sync_forces.clear(); self._sync_status='Signed out'
         if token:
             def revoke():
                 try:request('logout?scope=local',token=token,method='POST')
