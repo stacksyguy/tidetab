@@ -1,2 +1,2 @@
-# tidetab
-TideTab — The living, self-cleaning web browser.
+# TideTab website
+Upload index.html, privacy.html, style.css, site.js and assets/ to the root of stacksyguy/tidetab. GitHub Pages should use main / (root). No build step. Download links point to the Releases listing until actual assets are published. Logo extracted from the 0.50.2 Linux package. No screenshots supplied; add real screenshots later. Privacy overview is a draft requiring owner review before launch. No analytics. Theme preference uses localStorage.
