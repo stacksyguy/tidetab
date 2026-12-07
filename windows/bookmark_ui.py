@@ -1,8 +1,10 @@
 """Bookmark tree, search, folder menus, and Netscape HTML exchange."""
 from pathlib import Path
-from PyQt6.QtCore import Qt,QTimer
+from PyQt6.QtCore import Qt,QTimer,QUrl,QSize,QRectF
+from PyQt6.QtGui import QIcon,QPixmap,QPainter,QPen,QColor,QPainterPath
+from home_page import favicon_file, favicon_key
 from PyQt6.QtWidgets import *
-from bookmark_model import migrate,folder_name,move_folder,safe_url,NetscapeParser,export_html
+from bookmark_model import migrate,folder_name,move_folder,safe_url,NetscapeParser,export_html,manual_url
 from polish import heading,fade
 ROLE=Qt.ItemDataRole.UserRole
 
@@ -17,26 +19,121 @@ class BookmarkTree(QTreeWidget):
                 source_data=source.data(0,ROLE); parent=dest[1]; e.accept(); QTimer.singleShot(0,lambda:self.move(source_data,parent)); return
         e.ignore()
 
+def bar_icon(kind,color):
+    pix=QPixmap(32,32); pix.fill(Qt.GlobalColor.transparent); pix.setDevicePixelRatio(2)
+    p=QPainter(pix); p.setRenderHint(QPainter.RenderHint.Antialiasing); pen=QPen(QColor(color),1.3); pen.setCapStyle(Qt.PenCapStyle.RoundCap); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin); p.setPen(pen); p.setBrush(Qt.BrushStyle.NoBrush)
+    if kind=='folder':
+        path=QPainterPath(); path.moveTo(1.5,12.5); path.lineTo(1.5,4); path.quadTo(1.5,3,2.5,3); path.lineTo(6.5,3); path.lineTo(8.5,5); path.lineTo(13.5,5); path.quadTo(14.5,5,14.5,6); path.lineTo(14.5,12.5); path.quadTo(14.5,13.5,13.5,13.5); path.lineTo(2.5,13.5); path.quadTo(1.5,13.5,1.5,12.5); p.drawPath(path)
+    else:
+        p.drawEllipse(QRectF(1.5,1.5,13,13)); p.drawEllipse(QRectF(5,1.5,6,13)); p.drawLine(2,8,14,8)
+    p.end(); return QIcon(pix)
+
+class BookmarkBar(QWidget):
+    def __init__(self):
+        super().__init__(); self.items=[]; self.end_button=None; self.setSizePolicy(QSizePolicy.Policy.Ignored,QSizePolicy.Policy.Fixed)
+    def resizeEvent(self,e):
+        super().resizeEvent(e); self.reflow()
+    def reflow(self):
+        if not self.end_button:return
+        remaining=max(0,self.width()-25-self.end_button.sizeHint().width())
+        overflow=False
+        for b in self.items:
+            w=b.sizeHint().width()+4
+            show=not overflow and w<=remaining
+            b.setVisible(show)
+            if show:remaining-=w
+            else:overflow=True
+
 class BookmarkTools:
+    def add_bookmark_dialog(self,parent=None,folder='',on_added=None):
+        migrate(self.state)
+        d=QDialog(parent or self); d.setWindowTitle('Add bookmark'); d.setMinimumWidth(420)
+        layout=QVBoxLayout(d); form=QFormLayout(); layout.addLayout(form)
+        title=QLineEdit(); title.setPlaceholderText('Bookmark name (optional)'); title.setMaxLength(512)
+        address=QLineEdit(); address.setPlaceholderText('https://example.com'); address.setMaxLength(8192)
+        destination=QComboBox(); destination.addItem('Bookmarks bar','')
+        for path in self.state['bookmark_folders']:destination.addItem(path,path)
+        destination.setCurrentIndex(max(0,destination.findData(folder)))
+        form.addRow('Name',title); form.addRow('URL',address); form.addRow('Folder',destination)
+        error=QLabel(); error.setWordWrap(True); layout.addWidget(error)
+        buttons=QDialogButtonBox(QDialogButtonBox.StandardButton.Save|QDialogButtonBox.StandardButton.Cancel); layout.addWidget(buttons)
+        def submit():
+            url=manual_url(address.text()); target=destination.currentData() or ''
+            if not url:
+                error.setText('Enter a valid HTTP or HTTPS address.'); address.setFocus(); return
+            if target and target not in self.state['bookmark_folders']:
+                error.setText('That folder no longer exists. Choose another folder.'); return
+            if any(b['url']==url and b.get('folder','')==target for b in self.state['bookmarks']):
+                error.setText('This page is already bookmarked in that folder.'); return
+            entry={'title':title.text().strip() or url,'url':url,'folder':target}
+            self.state['bookmarks'].append(entry)
+            if self.save() is False:
+                self.state['bookmarks'].remove(entry); error.setText('Could not save the bookmark. Try again.'); return
+            d.accept()
+        buttons.accepted.connect(submit); buttons.rejected.connect(d.reject); address.setFocus()
+        if d.exec()==QDialog.DialogCode.Accepted:
+            self.refresh_bookmarks()
+            if on_added:on_added()
+    def bookmark_bar_menu(self,pos):
+        menu=QMenu(self.bookmark_strip); menu.setObjectName('bookmarkMenu')
+        menu.addAction('Add page…',lambda:self.add_bookmark_dialog())
+        menu.addAction('Bookmark manager',self.bookmark_folders)
+        menu.exec(self.bookmark_strip.mapToGlobal(pos))
+    def update_bookmark_icon(self,url,icon):
+        if icon.isNull():return
+        for target in getattr(self,'bookmark_icon_targets',{}).get(favicon_key(url),[]):
+            target.setIcon(icon)
     def refresh_bookmarks(self):
         if not hasattr(self,'bookmark_layout'):return
-        migrate(self.state); l=self.bookmark_layout
+        migrate(self.state); l=self.bookmark_layout; strip=self.bookmark_strip
+        if not getattr(strip,'manual_add_connected',False):
+            strip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu); strip.customContextMenuRequested.connect(self.bookmark_bar_menu); strip.manual_add_connected=True
+        strip.items=[]; strip.end_button=None; self.bookmark_icon_targets={}
         while l.count():
             item=l.takeAt(0)
             if item.widget():item.widget().hide(); item.widget().deleteLater()
+        fg=self.fluid.colors[2]; folder_icon=bar_icon('folder',fg); globe=bar_icon('globe',fg)
+        def decorate(target,url):
+            f=favicon_file(self,url); icon=QIcon(str(f)) if f and f.is_file() else globe
+            target.setIcon(icon if not icon.isNull() else globe)
+            self.bookmark_icon_targets.setdefault(favicon_key(url),[]).append(target)
+        def open_bookmark(url):
+            view=self.current()
+            if view is not None:view.setUrl(QUrl(url))
+            else:self.new_tab(url)
+        def menu_for(parent):
+            m=QMenu(parent); m.setObjectName('bookmarkMenu'); return m
         def fill(menu,parent):
             for f in self.state['bookmark_folders']:
-                if f.rpartition('/')[0]==parent:fill(menu.addMenu(f.rpartition('/')[2]),f)
+                if f.rpartition('/')[0]==parent:
+                    sub=menu_for(menu); sub.setTitle(f.rpartition('/')[2]); sub.setIcon(folder_icon); menu.addMenu(sub); fill(sub,f)
             for b in self.state['bookmarks']:
-                if b.get('folder','')==parent and safe_url(b['url']):menu.addAction(b['title'][:80],lambda checked=False,u=b['url']:self.new_tab(u))
-        roots=[f for f in self.state['bookmark_folders'] if '/' not in f]
-        for f in roots[:6]:
-            b=QToolButton(); b.setText('▸ '+f[:22]); m=QMenu(b); fill(m,f); b.setMenu(m); b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); l.addWidget(b)
-        for x in [b for b in self.state['bookmarks'] if not b.get('folder') and safe_url(b['url'])][:max(0,8-len(roots[:6]))]:
-            b=QToolButton(); b.setText(x['title'][:22]); b.setToolTip(x['url']); b.clicked.connect(lambda checked=False,u=x['url']:self.new_tab(u)); l.addWidget(b)
-        b=QToolButton(); b.setText('All bookmarks'); b.clicked.connect(self.bookmark_folders); l.addWidget(b); l.addStretch(); self.bookmark_strip.setVisible(self.state.get('bookmark_bar',False) and not self.focus_active)
+                if b.get('folder','')==parent and safe_url(b['url']):
+                    action=menu.addAction(b['title'][:80],lambda checked=False,u=b['url']:open_bookmark(u)); decorate(action,b['url'])
+        def button(title):
+            b=QToolButton(strip); b.setText(b.fontMetrics().elidedText(title,Qt.TextElideMode.ElideRight,122)); b.setToolTip(title); b.setIconSize(QSize(16,16)); b.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon); b.setAutoRaise(True); b.setCursor(Qt.CursorShape.PointingHandCursor); b.setFixedHeight(max(24,b.fontMetrics().height()+6)); return b
+        saved=getattr(self,'saved_groups',{})
+        for g,meta in saved.items():
+            b=button(meta['name']); b.setObjectName('savedGroupChip')
+            color=QColor(meta['color']); panel=QColor(self.fluid.colors[1]); ink=QColor(fg)
+            def blend(a,b,t):return QColor.fromRgbF(a.redF()*(1-t)+b.redF()*t,a.greenF()*(1-t)+b.greenF()*t,a.blueF()*(1-t)+b.blueF()*t).name()
+            fill_color=blend(panel,color,.32); hover_color=blend(panel,color,.46)
+            b.setFixedHeight(max(19,b.fontMetrics().height()+2))
+            b.setStyleSheet(f"QToolButton#savedGroupChip {{background:{fill_color};color:{ink.name()};border:0;border-radius:5px;padding:0px 6px;min-height:0px;min-width:0px;}} QToolButton#savedGroupChip:hover {{background:{hover_color};}}")
+            b.setToolTip(meta['name']+' — Open saved tab group'); b.clicked.connect(lambda checked=False,k=g:self.open_saved_group(k)); b.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu); b.customContextMenuRequested.connect(lambda pos,w=b,k=g:self.saved_group_menu(w,k,pos)); l.addWidget(b,0,Qt.AlignmentFlag.AlignVCenter); strip.items.append(b)
+        for f in [f for f in self.state['bookmark_folders'] if '/' not in f]:
+            b=button(f); b.setIcon(folder_icon); m=menu_for(b); fill(m,f); b.setMenu(m); b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); l.addWidget(b,0,Qt.AlignmentFlag.AlignVCenter); strip.items.append(b)
+        for x in [b for b in self.state['bookmarks'] if not b.get('folder') and safe_url(b['url'])]:
+            b=button(x['title']); decorate(b,x['url']); b.setToolTip(x['title']+'\n'+x['url']); b.clicked.connect(lambda checked=False,u=x['url']:open_bookmark(u)); l.addWidget(b,0,Qt.AlignmentFlag.AlignVCenter); strip.items.append(b)
+        l.addStretch(); b=button('All bookmarks'); b.setIcon(folder_icon); m=menu_for(b); m.addAction('Add page…',lambda:self.add_bookmark_dialog()); m.addAction('Bookmark manager',self.bookmark_folders); m.addSeparator();
+        if saved:
+            sub=menu_for(m); sub.setTitle('Saved tab groups'); m.addMenu(sub)
+            for g,meta in saved.items():sub.addAction(meta['name'],lambda checked=False,k=g:self.open_saved_group(k))
+            m.addSeparator()
+        fill(m,''); b.setMenu(m); b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); l.addWidget(b,0,Qt.AlignmentFlag.AlignVCenter); strip.end_button=b
+        strip.setFixedHeight(b.height()+7); strip.setVisible(self.state.get('bookmark_bar',True) and not self.focus_active); strip.reflow(); QTimer.singleShot(0,strip.reflow)
     def bookmark_folders(self):
-        migrate(self.state); d=QDialog(self); d.setWindowTitle('Bookmark manager'); d.resize(850,590); l=QVBoxLayout(d); heading(l,'Bookmark manager','Create nested folders, drag items into folders, or import bookmarks from another browser.'); search=QLineEdit(); search.setPlaceholderText('Search titles, folders and URLs'); l.addWidget(search)
+        migrate(self.state); d=QDialog(self); d.setWindowTitle('Bookmark manager'); d.resize(850,590); l=QVBoxLayout(d); heading(l,'Bookmark manager','Add a page by URL, create nested folders, or import bookmarks from another browser.'); search=QLineEdit(); search.setPlaceholderText('Search titles, folders and URLs'); l.addWidget(search)
         tree=BookmarkTree(lambda item,parent:move(item,parent)); tree.setHeaderLabels(['Name','Address']); tree.header().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents); tree.header().setStretchLastSection(True); l.addWidget(tree,1)
         def selected():return tree.currentItem().data(0,ROLE) if tree.currentItem() else None
         def refresh():
@@ -119,7 +216,7 @@ class BookmarkTools:
             if not path:return
             try:Path(path).write_text(export_html(self.state),encoding='utf-8')
             except (OSError,RecursionError) as e:QMessageBox.warning(d,'Export failed',str(e))
-        for buttons in [[('New folder',create),('Edit',edit),('Move to…',move_dialog),('Delete',remove),('Open',open_selected)],[('Import HTML',import_file),('Export HTML',export_file),('Done',d.accept)]]:
+        for buttons in [[('Add bookmark',lambda:self.add_bookmark_dialog(d,parent_of(selected()),refresh)),('New folder',create),('Edit',edit),('Move to…',move_dialog),('Delete',remove),('Open',open_selected)],[('Import HTML',import_file),('Export HTML',export_file),('Done',d.accept)]]:
             row=QHBoxLayout(); l.addLayout(row)
             for name,fn in buttons:
                 b=QPushButton(name); b.clicked.connect(lambda checked=False,f=fn:f()); row.addWidget(b)

@@ -7,6 +7,21 @@ def safe_url(u):
     try:return isinstance(u,str) and urlsplit(u).scheme.lower() in ('http','https') and bool(urlsplit(u).hostname)
     except ValueError:return False
 
+def manual_url(value):
+    value=value.strip()
+    if not value or any(c.isspace() or ord(c)<32 for c in value):return ''
+    if '://' not in value:
+        # Bare hostnames (including localhost and host:port) are convenient.
+        # Reject explicit non-web schemes rather than turning them into hosts.
+        if ':' in value.split('/')[0] and not value.split('/')[0].rsplit(':',1)[-1].isdigit():return ''
+        value='https://'+value
+    try:
+        parts=urlsplit(value)
+        if not safe_url(value) or parts.username is not None or parts.password is not None:return ''
+        parts.port
+    except ValueError:return ''
+    return value
+
 def folder_name(s):return s.strip().replace('/','／')[:100]
 def path_parts(path):return [p for p in path.split('/') if p] if isinstance(path,str) else []
 def prefixes(path):

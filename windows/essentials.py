@@ -8,8 +8,9 @@ class Essentials:
         self.fluid.customContextMenuRequested.connect(self.tab_menu)
         self.site_button=QToolButton(); self.site_button.setText('ⓘ'); self.site_button.setToolTip('Site information'); self.site_button.clicked.connect(self.site_info)
         self.bar.insertWidget(self.nav_actions['Save'],self.site_button)
-        self.bookmark_strip=QWidget(); self.bookmark_layout=QHBoxLayout(self.bookmark_strip); self.bookmark_layout.setContentsMargins(8,0,8,0); self.bookmark_layout.setSpacing(4)
-        self.tabs.layout_.insertWidget(3,self.bookmark_strip)
+        from bookmark_ui import BookmarkBar
+        self.bookmark_strip=BookmarkBar(); self.bookmark_strip.setObjectName("bookmarkStrip"); self.bookmark_layout=QHBoxLayout(self.bookmark_strip); self.bookmark_layout.setContentsMargins(5,2,8,5); self.bookmark_layout.setSpacing(4)
+        self.tabs.layout_.insertWidget(2,self.bookmark_strip)
         self.refresh_bookmarks()
         self.menus['Library'].add_item('Toggle bookmarks bar',self.toggle_bookmarks)
         self.menus['Library'].add_item('Edit current bookmark',self.edit_bookmark)
@@ -20,6 +21,8 @@ class Essentials:
     def toggle_restore(self):
         self.state['restore_tabs']=not self.state.get('restore_tabs',True); self.save(); self.statusBar().showMessage('Restore tabs on startup: '+('On' if self.state['restore_tabs'] else 'Off'),3000)
     def tab_menu(self,p):
+        group=self.fluid.header_at(p)
+        if group is not None:self.group_menu(self.fluid,group,p); return
         i=self.fluid.tabAt(p); v=self.tabs.widget(i) if i>=0 else None
         if v is None:return
         m=QMenu(self); m.addAction('Duplicate tab',lambda:self.new_tab(v.url().toString())); m.addAction('Unmute tab' if v.page().isAudioMuted() else 'Mute tab',lambda:v.page().setAudioMuted(not v.page().isAudioMuted()))
@@ -28,7 +31,7 @@ class Essentials:
         def move_visible(delta):
             i=self.tabs.indexOf(v); j=i+delta
             while 0<=j<self.tabs.count() and not self.fluid.isTabVisible(j):j+=delta
-            if 0<=j<self.tabs.count() and (self.tabs.widget(j) in self.pinned)==(v in self.pinned):self.fluid.slide_move(i,j); self.save()
+            if 0<=j<self.tabs.count() and (self.tabs.widget(j) in self.pinned)==(v in self.pinned):self.fluid.slide_move(i,j); self.refresh_groups(); self.save()
         m.addAction('Move left',lambda:move_visible(-1))
         m.addAction('Move right',lambda:move_visible(1))
         self.add_group_menu(m,v)
@@ -57,9 +60,9 @@ class Essentials:
             if item.widget():item.widget().deleteLater()
         for x in self.state['bookmarks'][:8]:
             b=QToolButton(); b.setText(x['title'][:22]); b.setToolTip(x['url']); b.clicked.connect(lambda checked=False,u=x['url']:self.new_tab(u)); l.addWidget(b)
-        b=QToolButton(); b.setText('All bookmarks'); b.clicked.connect(lambda:self.shelf('bookmarks')); l.addWidget(b); l.addStretch(); self.bookmark_strip.setVisible(self.state.get('bookmark_bar',False) and not self.focus_active)
+        b=QToolButton(); b.setText('All bookmarks'); b.clicked.connect(lambda:self.shelf('bookmarks')); l.addWidget(b); l.addStretch(); self.bookmark_strip.setVisible(self.state.get('bookmark_bar',True) and not self.focus_active)
     def toggle_bookmarks(self):
-        self.state['bookmark_bar']=not self.state.get('bookmark_bar',False); self.refresh_bookmarks(); self.save()
+        self.state['bookmark_bar']=not self.state.get('bookmark_bar',True); self.refresh_bookmarks(); self.save()
     def edit_bookmark(self):
         v=self.current()
         if not v:return

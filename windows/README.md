@@ -34,7 +34,7 @@ Ports Linux account security and deletion changes. Close all other TideTab insta
 Experimental native Chromium smooth scrolling enabled. Tab groups and bookmark folders are not yet implemented.
 
 
-## v0.51.0-dev.2 — development build
+## v0.51.0-dev.4 — development build
 
 - Smooth scrolling from dev.1 is unchanged.
 - Right-click any unpinned tab → Add tab to group → New group. Name/color choices and group membership survive a restart. Click the colored group chip beneath the tab strip to collapse or expand; right-click it to edit, add a tab or ungroup. Drag across visible tabs to move between groups. Pinned tabs are separate. Drifted Shelf retains group information.
@@ -43,3 +43,20 @@ Experimental native Chromium smooth scrolling enabled. Tab groups and bookmark f
 - Library → Tabs from other devices opens a copy of a remote session including groups. It does not replace your active tabs. Device snapshots persist in the cloud after disabling sync; deleting the account cascades to its sync rows.
 - Cloud sync uses the existing public.tidetab_sync table and Supabase user session. No service-role key. No password, cookie, local file or wallpaper upload; data is not end-to-end encrypted. URLs can contain private information.
 - Development build: back up your local profile before testing. No live Supabase or native GUI test was performed by the packager.
+
+## dev.3 — Bookmarks bar
+Visible by default, including on first upgrade. Ctrl+Shift+B toggles it. Bookmark clicks open in the current tab; All bookmarks opens the complete folder menu and manager.
+
+## dev.4 — Chrome-inspired browser chrome
+
+Inline colored group labels replace the separate group toolbar. The bookmarks bar uses compact favicon and folder buttons, nested menus, and responsive overflow via All bookmarks. Existing profile and sync formats are unchanged.
+
+## v0.51.0-dev.5 — smooth tab group transitions
+
+Group tabs ease in and out over 240 ms, with fading content and a stable inline label. The existing Smooth animations preference disables the transition.
+
+## v0.51.0-dev.7 — saved tab groups
+Right-click a group label and choose Close group to save its URLs locally and close its tabs. Click the colored bookmark-bar chip to reopen it. Right-click the chip to remove the saved copy without closing open tabs. Saved groups are per local profile; they are not cloud-synced in this build. The bookmark bar uses the address field background color.
+
+## v0.51.0-dev.8
+Add bookmarks manually by URL from the bookmarks bar context menu, All bookmarks menu, or bookmark manager. Choose a title and destination folder; HTML import remains optional.

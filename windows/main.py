@@ -62,11 +62,70 @@ class View(QWebEngineView):
 class FluidTabs(QTabBar):
     def __init__(self):
         super().__init__(); self.loading=False; self.phase=0; self.motion=True; self.birth={}; self.dying={}; self.widths={}; self.hover=-1; self.fade={}; self.pins=set(); self.offsets={}; self.drag_key=None; self.press_x=0; self.drag_x=0; self.dragging=False; self.colors=('#202124','#303134','#e8eaed','#aeb4bd','#41454c'); self.setMouseTracking(True); self.setDrawBase(False); self.setUsesScrollButtons(True); self.setFixedHeight(36)
+        self.group_progress={}; self.group_targets={}; self.group_transitions={}
         self.anim=QTimer(self); self.anim.setInterval(16); self.anim.timeout.connect(self.frame); self.currentChanged.connect(self.wake); self.tabMoved.connect(self.wake)
     def target_width(self,key): return 48 if key in self.pins else 220
+    def header(self,i):
+        return getattr(self,'group_headers',{}).get(self.tabData(i)) if 0<=i<self.count() else None
+    def header_width(self,i):
+        h=self.header(i)
+        return min(142,max(40,self.fontMetrics().horizontalAdvance(h[1])+24)) if h else 0
+    def header_rect(self,i):
+        r=self.tabRect(i); width=self.header_width(i)
+        return QRectF(r.x(),r.y(),min(r.width(),width),r.height())
+    def header_at(self,point):
+        i=self.tabAt(point)
+        return self.header(i)[0] if i>=0 and self.header(i) and self.header_rect(i).contains(QPointF(point)) else None
+    def body_rect(self,i):
+        r=self.tabRect(i); h=self.header(i)
+        if h:r.setLeft(min(r.right()+1,r.left()+self.header_width(i)))
+        return r
+    def group_fraction(self,key):
+        return self.group_progress.get(key,1.0)
+    def group_body_width(self,i,minimum=False):
+        key=self.tabData(i); width=self.widths.get(key,self.target_width(key))
+        if minimum:width=min(76,width)
+        return round(width*self.group_fraction(key))
     def tabSizeHint(self,i):
-        return QSize(self.widths.get(self.tabData(i),self.target_width(self.tabData(i))),36)
-    def minimumTabSizeHint(self,i): return QSize(min(76,self.widths.get(self.tabData(i),self.target_width(self.tabData(i)))),36)
+        return QSize(self.header_width(i)+self.group_body_width(i),36)
+    def minimumTabSizeHint(self,i):
+        return QSize(self.header_width(i)+self.group_body_width(i,True),36)
+    def set_group_layout(self,headers,targets,animate=False):
+        # Targets are keyed by stable view IDs, not moving tab indices.
+        self.group_headers=headers
+        now=time.monotonic()
+        for key in set(self.group_targets)-set(targets):
+            self.group_targets.pop(key,None); self.group_progress.pop(key,None); self.group_transitions.pop(key,None)
+        for key,target in targets.items():
+            previous=self.group_targets.get(key,1.0)
+            self.group_targets[key]=target
+            if target!=previous or key not in self.group_progress:
+                start=self.group_fraction(key)
+                if animate and self.motion and abs(start-target)>.001:
+                    self.group_transitions[key]=(start,target,now)
+                else:
+                    self.group_transitions.pop(key,None); self.group_progress[key]=target
+            if not self.motion:
+                self.group_transitions.pop(key,None); self.group_progress[key]=target
+        self.update_group_visibility()
+        self.refresh_sizes()
+    def update_group_visibility(self):
+        for i in range(self.count()):
+            key=self.tabData(i)
+            visible=bool(self.header(i) or self.group_targets.get(key,1.0)>0 or self.group_fraction(key)>0 or key in self.group_transitions)
+            if self.isTabVisible(i)!=visible:self.setTabVisible(i,visible)
+    def advance_groups(self,now):
+        changed=bool(self.group_transitions)
+        for key,(start,target,began) in list(self.group_transitions.items()):
+            if self.index_for(key)<0:
+                self.group_transitions.pop(key,None); self.group_progress.pop(key,None); self.group_targets.pop(key,None); continue
+            t=min(1.0,max(0.0,(now-began)/.24)) if self.motion else 1.0
+            eased=t*t*(3-2*t)
+            self.group_progress[key]=start+(target-start)*eased
+            if t>=1:
+                self.group_progress[key]=target; self.group_transitions.pop(key,None)
+        if changed:self.update_group_visibility()
+        return changed
     def sizeHint(self):
         return QSize(sum(self.tabSizeHint(i).width() for i in range(self.count()) if self.isTabVisible(i)),36)
     def minimumSizeHint(self):
@@ -83,7 +142,8 @@ class FluidTabs(QTabBar):
         for key,t in self.dying.items():
             f=min(1,(now-t)/.30)
             self.widths[key]=max(1,round(self.target_width(key)*(1-f)**2))
-        geometry=bool(self.birth or self.dying)
+        group_geometry=self.advance_groups(now)
+        geometry=bool(self.birth or self.dying or group_geometry)
         if geometry or getattr(self,'was_animating',False):
             self.setIconSize(QSize(16 if self.phase%4==0 else 17,16))
             self.updateGeometry()
@@ -137,13 +197,26 @@ class FluidTabs(QTabBar):
         super().mouseMoveEvent(e)
     def leaveEvent(self,e): self.hover=-1; self.wake(); super().leaveEvent(e)
     def mousePressEvent(self,e):
-        i=self.tabAt(e.position().toPoint())
+        point=e.position().toPoint(); i=self.tabAt(point); group=self.header_at(point)
+        if group is not None:
+            if e.button()==Qt.MouseButton.LeftButton:self._pressed_group=group
+            e.accept(); return
+        if i>=0 and self.group_targets.get(self.tabData(i),1.0)==0:
+            e.accept(); return
         if i>=0 and (e.button()==Qt.MouseButton.MiddleButton or (e.button()==Qt.MouseButton.LeftButton and self.tabData(i) not in self.pins and e.position().x()>self.tabRect(i).right()-29)):
             self.tabCloseRequested.emit(i); return
         if i>=0 and e.button()==Qt.MouseButton.LeftButton:
             self.drag_key=self.tabData(i); self.press_x=e.position().x(); self.grab_offset=self.press_x-self.tabRect(i).x(); self.dragging=False; self.crossed_group=False; self.drop_group=None
         super().mousePressEvent(e)
+    def mouseDoubleClickEvent(self,e):
+        if self.header_at(e.position().toPoint()) is not None:e.accept(); return
+        super().mouseDoubleClickEvent(e)
     def mouseReleaseEvent(self,e):
+        pressed=getattr(self,'_pressed_group',None)
+        if e.button()==Qt.MouseButton.LeftButton and pressed is not None:
+            self._pressed_group=None
+            if self.header_at(e.position().toPoint())==pressed and pressed in self.owner.group_defs:self.owner.toggle_group(pressed)
+            e.accept(); return
         if e.button()==Qt.MouseButton.LeftButton and self.drag_key is not None:
             i=self.index_for(self.drag_key)
             if self.dragging and self.motion and i>=0:self.offsets[self.drag_key]=self.drag_x-self.tabRect(i).x()
@@ -151,7 +224,7 @@ class FluidTabs(QTabBar):
             if was_drag and crossed and i>=0 and hasattr(self,'owner'):
                 v=self.owner.tabs.widget(i)
                 if self.owner.group_for(v)!=target:self.owner.assign_group(v,target)
-                else:self.owner.save()
+                else:self.owner.refresh_groups(); self.owner.save()
         super().mouseReleaseEvent(e)
     def paintEvent(self,event):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -161,12 +234,25 @@ class FluidTabs(QTabBar):
         drag=self.index_for(self.drag_key) if self.dragging else -1
         if drag in order:order.remove(drag); order.append(drag)
         for i in order:
-            r=self.tabRect(i); key=self.tabData(i)
-            if self.motion:r.translate(round(self.drag_x-r.x() if i==drag else self.offsets.get(key,0)),0)
+            r=self.tabRect(i); key=self.tabData(i); header=self.header(i)
+            if header:
+                hr=self.header_rect(i); color=QColor(header[2]); chip=hr.adjusted(4,8,-4,-8)
+                p.save(); p.setClipRect(hr); p.setPen(Qt.PenStyle.NoPen); p.setBrush(color); p.drawRoundedRect(chip,6,6)
+                luminance=.2126*color.redF()+.7152*color.greenF()+.0722*color.blueF()
+                p.setPen(QColor('#202124' if luminance>.52 else '#ffffff'))
+                text=self.fontMetrics().elidedText(header[1],Qt.TextElideMode.ElideRight,max(0,int(chip.width())-12))
+                p.drawText(chip,int(Qt.AlignmentFlag.AlignCenter),text)
+                fraction=self.group_fraction(key)
+                if fraction>0:
+                    p.setOpacity(fraction); p.setPen(Qt.PenStyle.NoPen); p.setBrush(color); p.drawRect(QRectF(chip.center().x(),hr.bottom()-3,hr.right()-chip.center().x(),3))
+                p.restore()
+                r=self.body_rect(i)
+            if self.motion:r.translate(round(self.drag_x-self.tabRect(i).x() if i==drag else self.offsets.get(key,0)),0)
+            if r.width()<=0 or self.group_fraction(key)<=0:continue
             now=time.monotonic(); scale=1.0
             if self.motion and key in self.birth: scale=min(1,(now-self.birth[key])/.34)
             if self.motion and key in self.dying: scale=max(0,1-min(1,(now-self.dying[key])/.30))
-            scale=scale*scale*(3-2*scale); p.save(); p.setOpacity(scale); p.setClipRect(r); p.translate(r.x(),r.y()+r.height()); p.scale(1,.8+.2*scale); p.translate(-r.x(),-r.y()-r.height())
+            scale=scale*scale*(3-2*scale); p.save(); p.setOpacity(scale*self.group_fraction(key)); p.setClipRect(r); p.translate(r.x(),r.y()+r.height()); p.scale(1,.8+.2*scale); p.translate(-r.x(),-r.y()-r.height())
             active=i==self.currentIndex(); x,y,w,h=r.x(),r.y(),r.width(),r.height()
             p.setPen(Qt.PenStyle.NoPen)
             if active:
@@ -174,7 +260,7 @@ class FluidTabs(QTabBar):
             else:
                 c=QColor(accent); c.setAlphaF(.65*self.fade.get(i,0)); p.setBrush(c); p.drawRoundedRect(QRectF(x+4,y+3,w-8,h-6),9,9)
             color=getattr(self,'group_colors',{}).get(key)
-            if color:p.setBrush(QColor(color)); p.drawRoundedRect(QRectF(x+12,y+h-4,max(0,w-24),3),1.5,1.5)
+            if color:p.setBrush(QColor(color)); p.drawRect(QRectF(x,y+h-3,max(0,w),3))
             if key in self.pins:
                 icon=self.tabIcon(i)
                 if icon.isNull():icon=self.style().standardIcon(QStyle.StandardPixmap.SP_FileIcon)
@@ -222,9 +308,10 @@ class TabDeck(QWidget):
     def currentWidget(self):return self.stack.currentWidget()
     def currentIndex(self):return self.b.currentIndex()
     def setCurrentIndex(self,i):
-        if 0<=i<self.count() and not self.b.isTabVisible(i) and hasattr(self.b,'owner'):
+        if 0<=i<self.count() and hasattr(self.b,'owner'):
             owner=self.b.owner; g=owner.group_for(self.widget(i))
-            if g in owner.group_defs:owner.group_defs[g]['collapsed']=False; owner.refresh_groups()
+            if g in owner.group_defs and owner.group_defs[g]['collapsed']:
+                v=self.widget(i); owner.group_defs[g]['collapsed']=False; owner.refresh_groups(animate=True); i=self.indexOf(v)
         self.b.setCurrentIndex(i); self.select(i)
     def count(self):return self.stack.count()
     def widget(self,i):return self.stack.widget(i)
@@ -379,6 +466,9 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 self.state['minutes']=max(1,self.state['minutes'])
         except (OSError,ValueError): pass
         migrate(self.state)
+        # One-time upgrade: show the bookmarks bar on existing profiles too.
+        if not self.state.get("bookmark_bar_default_v3"):
+            self.state["bookmark_bar"]=True; self.state["bookmark_bar_default_v3"]=True
         self.state.setdefault('website_theme','Follow browser'); self.state.setdefault('light_sites',[]); self.state.setdefault('reading_font',False); self.state.setdefault('reading_spacing',True)
         self.original_font=QFont(QApplication.instance().font())
         self.state.setdefault('reading_family','OpenDyslexic'); self.state.setdefault('interface_font','System default'); self.state.setdefault('interface_size',13)
@@ -387,7 +477,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.51.0-dev.2'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.51.0-dev.8'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -447,7 +537,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         except OSError as exc:self.statusBar().showMessage('Could not save browsing data: '+str(exc),5000); return False
     def new_tab(self,url=None):
         v=View(self); v.loading=False; v.progress=0; self.style_page(v); v.loadProgress.connect(lambda n:self.progress_changed(v,n)); v.loadStarted.connect(lambda:self.loading(v,True)); v.loadFinished.connect(lambda ok:self.loading(v,False)); i=self.tabs.addTab(v,'New tab'); self.tabs.setCurrentIndex(i)
-        v.iconChanged.connect(lambda icon:remember_favicon(self,v,icon)); v.iconChanged.connect(lambda icon:self.tabs.setTabIcon(self.tabs.indexOf(v),icon) if self.tabs.indexOf(v)>=0 else None); v.titleChanged.connect(lambda title:self.title(v,title)); v.urlChanged.connect(lambda u:self.url_changed(v,u)); v.loadFinished.connect(lambda ok:self.record(v) if ok else None)
+        v.iconChanged.connect(lambda icon:remember_favicon(self,v,icon)); v.iconChanged.connect(lambda icon:self.update_bookmark_icon(v.url().toString(),icon)); v.iconChanged.connect(lambda icon:self.tabs.setTabIcon(self.tabs.indexOf(v),icon) if self.tabs.indexOf(v)>=0 else None); v.titleChanged.connect(lambda title:self.title(v,title)); v.urlChanged.connect(lambda u:self.url_changed(v,u)); v.loadFinished.connect(lambda ok:self.record(v) if ok else None)
         if url:
             if is_home(self,QUrl(url)): url=render(self,ENGINES.get(self.state["engine"],self.state["custom"]))
             v.setUrl(QUrl(url))
@@ -719,7 +809,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if i<0 or v in self.closing:return
         key=id(v)
         if pinned:
-            if self.group_for(v):self.assign_group(v,None)
+            if self.group_for(v):self.assign_group(v,None); i=self.tabs.indexOf(v)
             self.pinned.add(v); self.fluid.pins.add(key)
             target=len(self.pinned)-1
         else:
@@ -802,7 +892,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.51.0-dev.2 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.51.0-dev.8 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -856,6 +946,12 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         QMainWindow,QDialog {{background:{bg};color:{fg};}}
         QWidget {{font-size:{size}px;color:{fg};}}
         QToolBar {{background:{panel};border:0;padding:5px 8px;spacing:3px;}}
+        QWidget#bookmarkStrip {{background:{panel};border:0;}}
+        QWidget#bookmarkStrip QToolButton {{background:transparent;padding:1px 6px;min-height:0px;min-width:0px;border:0;border-radius:5px;}}
+        QWidget#bookmarkStrip QToolButton:focus {{border:0;}}
+        QWidget#bookmarkStrip QToolButton:hover {{background:{accent};}}
+        QMenu#bookmarkMenu {{padding:4px;border-radius:7px;}}
+        QMenu#bookmarkMenu::item {{padding:5px 25px 5px 25px;border-radius:4px;}}
         QDockWidget::title {{background:{panel};padding:8px;}}
         QMainWindow::separator {{background:{line};height:5px;width:5px;}}
         QToolButton#browserClose {{font-size:23px;padding:0;border-radius:6px;}}
@@ -908,6 +1004,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             if name=='Menu': self.menu_buttons[name].update()
             elif name in self.menu_buttons: self.menu_buttons[name].setIcon(icon)
             else: self.nav_actions[name].setIcon(icon); self.nav_actions[name].setToolTip(name)
+        self.refresh_bookmarks(); self.fluid.refresh_sizes()
     def focusInEvent(self,event):
         super().focusInEvent(event)
         if not PRIVATE: mark_used(self.root)
