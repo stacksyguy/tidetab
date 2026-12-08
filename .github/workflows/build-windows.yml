@@ -1,4 +1,5 @@
-name: Build TideTab Windows Installer
+
+name: Build and Test TideTab Windows Installer
 
 on:
   workflow_dispatch:
@@ -9,13 +10,38 @@ permissions:
 jobs:
   build-windows:
     runs-on: windows-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout TideTab
         uses: actions/checkout@v4
 
+      - name: Check PowerShell syntax
+        shell: powershell
+        working-directory: windows
+        run: |
+          $ErrorActionPreference = 'Stop'
+
+          Get-ChildItem -Recurse -Filter "*.ps1" | ForEach-Object {
+            $tokens = $null
+            $errors = $null
+
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $_.FullName,
+              [ref]$tokens,
+              [ref]$errors
+            ) | Out-Null
+
+            if ($errors.Count -gt 0) {
+              $errors | Format-List
+              throw "Syntax error in $($_.Name)"
+            }
+
+            Write-Host "PASS: $($_.Name)"
+          }
+
       - name: Install Inno Setup
-        run: choco install innosetup -y
+        run: choco install innosetup --version=6.7.1 -y
 
       - name: Compile installer
         shell: pwsh
@@ -38,7 +64,148 @@ jobs:
             exit $LASTEXITCODE
           }
 
+      - name: Test Windows installation
+        shell: powershell
+        timeout-minutes: 20
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = Join-Path $env:GITHUB_WORKSPACE "windows\output\TideTab-Setup.exe"
+          $log = Join-Path $env:GITHUB_WORKSPACE "setup-test.log"
+
+          if (!(Test-Path $exe)) {
+            throw "Compiled installer not found"
+          }
+
+          $process = Start-Process `
+            -FilePath $exe `
+            -ArgumentList @(
+              '/VERYSILENT',
+              '/SUPPRESSMSGBOXES',
+              '/NORESTART',
+              '/SP-',
+              "/LOG=`"$log`""
+            ) `
+            -Wait -PassThru
+
+          Write-Host "Installer exit code: $($process.ExitCode)"
+
+          if ($process.ExitCode -ne 0) {
+            throw "TideTab installation failed"
+          }
+
+      - name: Verify installed application
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $app = Join-Path $env:LOCALAPPDATA "Programs\TideTab"
+          $python = Join-Path $app ".venv\Scripts\python.exe"
+
+          $required = @(
+            "main.py",
+            "launch-windows.py",
+            "install-windows.ps1",
+            "requirements-windows.txt",
+            "assets\tidetab.ico",
+            ".venv\Scripts\python.exe",
+            ".venv\Scripts\pythonw.exe"
+          )
+
+          foreach ($file in $required) {
+            if (!(Test-Path (Join-Path $app $file))) {
+              throw "Missing required file: $file"
+            }
+
+            Write-Host "PASS: $file"
+          }
+
+          & $python --version
+          if ($LASTEXITCODE -ne 0) {
+            throw "Python verification failed"
+          }
+
+          & $python -m pip check
+          if ($LASTEXITCODE -ne 0) {
+            throw "Dependency verification failed"
+          }
+
+          & $python -c 'import PyQt6.QtCore, PyQt6.QtWidgets, PyQt6.QtWebEngineWidgets, keyring, cryptography'
+          if ($LASTEXITCODE -ne 0) {
+            throw "Browser dependency import failed"
+          }
+
+          Write-Host "TideTab installation verified"
+
+      - name: Verify shortcuts
+        shell: powershell
+        run: |
+          $programs = [Environment]::GetFolderPath('Programs')
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+
+          $shortcut = Get-ChildItem `
+            -Path $programs `
+            -Filter "TideTab.lnk" `
+            -Recurse `
+            -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+
+          if (!$shortcut) {
+            throw "Start menu shortcut is missing"
+          }
+
+          Write-Host "PASS: Start menu shortcut"
+
+          if (Test-Path (Join-Path $desktop "TideTab.lnk")) {
+            Write-Host "PASS: Desktop shortcut"
+          } else {
+            Write-Warning "Optional desktop shortcut not found"
+          }
+
+      - name: Check optional fonts
+        shell: powershell
+        run: |
+          $app = Join-Path $env:LOCALAPPDATA "Programs\TideTab"
+          $python = Join-Path $app ".venv\Scripts\python.exe"
+          $verify = Join-Path $app "verify-fonts.py"
+
+          if (Test-Path $verify) {
+            & $python $verify
+
+            if ($LASTEXITCODE -ne 0) {
+              Write-Warning "Optional fonts unavailable"
+            }
+          }
+
+          exit 0
+
+      - name: Collect installation logs
+        if: always()
+        shell: powershell
+        run: |
+          $destination = Join-Path $env:GITHUB_WORKSPACE "test-logs"
+          New-Item -ItemType Directory -Force $destination | Out-Null
+
+          $setupLog = Join-Path $env:GITHUB_WORKSPACE "setup-test.log"
+          $appLogs = Join-Path $env:LOCALAPPDATA "TideTab\logs"
+
+          if (Test-Path $setupLog) {
+            Copy-Item $setupLog $destination -Force
+            Get-Content $setupLog -Tail 100
+          }
+
+          if (Test-Path $appLogs) {
+            Copy-Item $appLogs $destination -Recurse -Force
+          }
+
+      - name: Upload installation logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TideTab-Installation-Logs
+          path: test-logs/
+          if-no-files-found: warn
+
       - name: Upload Windows installer
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: TideTab-Windows-Installer
