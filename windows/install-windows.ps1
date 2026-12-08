@@ -1,4 +1,4 @@
-﻿param([switch]$DesktopShortcut, [switch]$OptionalFonts)
+﻿param([switch]$DesktopShortcut, [switch]$OptionalFonts, [string]$SuccessMarker)
 $ErrorActionPreference = 'Stop'
 $App = Join-Path $env:LOCALAPPDATA 'Programs\TideTab'
 $Data = Join-Path $env:LOCALAPPDATA 'TideTab'
@@ -116,6 +116,7 @@ try {
         if ($Shell.CreateShortcut($Link).TargetPath -ne $PythonW) { throw "Shortcut verification failed: $Link" }
     }
     Write-Host "TideTab installation verified at $App"
+    if ($SuccessMarker) { Set-Content -LiteralPath $SuccessMarker -Value "verified" -Encoding ASCII -ErrorAction Stop }
     $Result = 0
 } catch {
     Write-Host ('INSTALLATION FAILED: ' + $_.Exception.Message) -ForegroundColor Red

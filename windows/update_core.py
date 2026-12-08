@@ -3,7 +3,7 @@ import hashlib, json, os, re, shutil, sys, tempfile, zipfile
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 from urllib.parse import urlsplit, quote
-VERSION='0.51.1-dev.4'
+VERSION='0.51.1-dev.5'
 API='https://api.github.com/repos/stacksyguy/tidetab/releases'
 PREFIX='https://github.com/stacksyguy/tidetab/releases/download/'
 LIMIT=150*1024*1024

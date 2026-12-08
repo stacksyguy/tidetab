@@ -1,7 +1,7 @@
 [Setup]
 AppId=TideTab.Dev.SourceKit
 AppName=TideTab
-AppVersion=0.51.1-dev.4
+AppVersion=0.51.1-dev.5
 DefaultDirName={localappdata}\Programs\TideTab
 DisableDirPage=yes
 PrivilegesRequired=lowest
@@ -14,58 +14,48 @@ Compression=lzma2
 SolidCompression=yes
 Uninstallable=no
 [Files]
-Source: "*.py"; Flags: dontcopy noencryption
-Source: "assets\*"; Flags: dontcopy noencryption
-Source: "requirements-windows.txt"; Flags: dontcopy noencryption
-Source: "install-windows.ps1"; Flags: dontcopy noencryption
+Source: "*.py"; DestDir: "{app}"; Flags: ignoreversion
+Source: "assets\*"; DestDir: "{app}\assets"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "requirements-windows.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "install-windows.ps1"; DestDir: "{app}"; Flags: ignoreversion
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; GroupDescription: "Additional options:"
 Name: "optionalfonts"; Description: "Install optional interface and accessibility fonts (internet required)"; GroupDescription: "Additional options:"; Flags: unchecked
 [Code]
-var
-  PayloadReady: Boolean;
+procedure FailInstall(MessageText: String);
+begin
+  Log('TideTab ERROR: ' + MessageText);
+  SuppressibleMsgBox(MessageText, mbError, MB_OK, IDOK);
+  Abort;
+end;
 
-function PrepareToInstall(var NeedsRestart: Boolean): String;
+procedure CurStepChanged(CurStep: TSetupStep);
 var
   ResultCode: Integer;
-  LogPath, TempDir, Params: String;
+  AppDir, ScriptPath, Marker, Params, LogPath, PowerShellPath: String;
 begin
-  Result := '';
-  TempDir := ExpandConstant('{tmp}');
+  if CurStep <> ssPostInstall then Exit;
+  AppDir := ExpandConstant('{app}');
+  ScriptPath := AppDir + '\install-windows.ps1';
+  Marker := ExpandConstant('{tmp}\tidetab-verified.txt');
   LogPath := ExpandConstant('{localappdata}\TideTab\logs\install.log');
-  try
-    if not PayloadReady then
-    begin
-      ExtractTemporaryFiles('{tmp}\*');
-      if not ForceDirectories(TempDir + '\assets') then
-        RaiseException('Could not create temporary asset directory.');
-      if not RenameFile(TempDir + '\tidetab-app.png', TempDir + '\assets\tidetab-app.png') then
-        RaiseException('Could not prepare tidetab-app.png.');
-      if not RenameFile(TempDir + '\tidetab-menu.png', TempDir + '\assets\tidetab-menu.png') then
-        RaiseException('Could not prepare tidetab-menu.png.');
-      if not RenameFile(TempDir + '\tidetab-original.png', TempDir + '\assets\tidetab-original.png') then
-        RaiseException('Could not prepare tidetab-original.png.');
-      if not RenameFile(TempDir + '\tidetab.ico', TempDir + '\assets\tidetab.ico') then
-        RaiseException('Could not prepare tidetab.ico.');
-      PayloadReady := True;
-    end;
-    WizardForm.PreparingLabel.Caption := 'Installing Python and dependencies. Internet required...';
-    Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + TempDir + '\install-windows.ps1"';
-    if WizardIsTaskSelected('desktopicon') then Params := Params + ' -DesktopShortcut';
-    if WizardIsTaskSelected('optionalfonts') then Params := Params + ' -OptionalFonts';
-    if not ExecAndLogOutput(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
-      Params,
-      TempDir, SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) then
-      Result := 'Could not start TideTab installation. ' + SysErrorMessage(ResultCode)
-    else if ResultCode <> 0 then
-      Result := 'TideTab installation failed (exit ' + IntToStr(ResultCode) + '). See ' + LogPath
-    else if FileExists(TempDir + '\font-warning.txt') then
-    begin
-      Log('Some optional fonts failed; see ' + LogPath);
-      if not WizardSilent then
-        MsgBox('TideTab is installed, but some optional fonts could not be installed. See ' + LogPath, mbInformation, MB_OK);
-    end;
-  except
-    Result := GetExceptionMessage;
-  end;
+  PowerShellPath := ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe');
+  Log('TideTab: starting dependency installation');
+  if not FileExists(ScriptPath) then FailInstall('Missing installation script: ' + ScriptPath);
+  if not FileExists(PowerShellPath) then FailInstall('Windows PowerShell not found: ' + PowerShellPath);
+  Params := '-NoProfile -NonInteractive -ExecutionPolicy Bypass -File "' + ScriptPath + '" -SuccessMarker "' + Marker + '"';
+  if WizardIsTaskSelected('desktopicon') then Params := Params + ' -DesktopShortcut';
+  if WizardIsTaskSelected('optionalfonts') then Params := Params + ' -OptionalFonts';
+  WizardForm.StatusLabel.Caption := 'Installing Python and dependencies...';
+  Log('TideTab: executing ' + PowerShellPath + ' ' + Params);
+  if not Exec(PowerShellPath, Params, AppDir, SW_SHOWNORMAL, ewWaitUntilTerminated, ResultCode) then
+    FailInstall('Could not start PowerShell: ' + SysErrorMessage(ResultCode));
+  Log('TideTab: PowerShell exit code ' + IntToStr(ResultCode));
+  if ResultCode <> 0 then FailInstall('TideTab setup failed (exit ' + IntToStr(ResultCode) + '). Log: ' + LogPath);
+  if not FileExists(Marker) then FailInstall('PowerShell did not confirm installation. Log: ' + LogPath);
+  if not FileExists(AppDir + '\.venv\Scripts\pythonw.exe') then FailInstall('TideTab Python launcher is missing.');
+  if not FileExists(AppDir + '\launch-windows.py') then FailInstall('TideTab application launcher is missing.');
+  Log('TideTab: installation verified');
+  if FileExists(AppDir + '\font-warning.txt') then
+    SuppressibleMsgBox('Some optional fonts could not be installed. See ' + LogPath, mbInformation, MB_OK, IDOK);
 end;
