@@ -1,3 +1,9 @@
+# v0.52.0-dev.1 — Chrome feature batch 1
+
+- Search open tabs (Ctrl+Shift+A, Workspace menu). Includes collapsed groups.
+- Bookmark all tabs (Ctrl+Shift+D, Library menu). Saves unique HTTP(S) pages into a new folder; unavailable in private mode.
+- Google Sans Text removed from optional font downloads and picker.
+
 # TideTab v0.51.1-dev.5 — Windows installer kit
 
 Close TideTab. Compile `TideTab.iss` with Inno Setup 6.7.1 and run `Output\TideTab-Setup.exe`. Internet required. Run `check-installer.ps1` in Windows PowerShell 5.1 before compilation to check script parsing.

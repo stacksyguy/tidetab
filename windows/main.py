@@ -20,6 +20,7 @@ from essentials import Essentials
 from tab_groups import TabGroups
 from bookmark_ui import BookmarkTools
 from bookmark_model import migrate
+from chrome_tab_tools import ChromeTabTools
 from cloud_sync import CloudSync
 
 from pathlib import Path
@@ -458,7 +459,7 @@ class DownloadButton(QToolButton):
             total=sum(max(0,r.totalBytes()) for r in active); received=sum(r.receivedBytes() for r in active); p.setPen(QPen(QColor('#69d9c6'),2)); p.drawArc(QRectF(2,2,28,28),90*16,-int(360*16*min(1,received/total)) if total else -90*16)
         p.end()
 
-class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion):
+class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools):
     def __init__(self, root, host, restore_switch=False):
         super().__init__(host.pages); self.setWindowFlags(Qt.WindowType.Widget); self.host=host; self.root=root; self.state_file=root/'state.json'; self.retiring=False; self.state=json.loads(json.dumps(DEFAULT))
         try:
@@ -483,7 +484,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.51.1-dev.5'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.52.0-dev.1'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -495,7 +496,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         self.nav_actions['Save']=self.bar.addAction('Save',self.bookmark)
         self.download_button=DownloadButton(self); self.bar.addWidget(self.download_button); self.download_button.clicked.connect(self.download_manager); self.download_popup=None
         self.menu_buttons={}; self.menus={}
-        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',self.bookmark_folders),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen)]),('Workspace','Workspace — tab and reading tools',[('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
+        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',self.bookmark_folders),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen),('Bookmark all tabs',self.bookmark_all_tabs)]),('Workspace','Workspace — tab and reading tools',[('Search tabs',self.search_tabs),('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
         for name,tip,items in groups:
             button=TideMenuButton(self) if name=='Menu' else QToolButton(); button.setText(name if name!='Menu' else ''); button.setToolTip(tip); button.setAccessibleName(name); button.setFixedSize(32,32); button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             menu=RoundedMenu(self); heading=QLabel(name if name!='Menu' else 'TideTab'); heading.setContentsMargins(12,5,12,5); heading.setStyleSheet('font-weight:600;'); menu.items.addWidget(heading)
@@ -517,9 +518,11 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             if urls and index in saved_pins:self.set_pinned(v,True)
             elif urls and index<len(memberships):self.restore_group(v,memberships[index])
         self.tabs.setCurrentIndex(min(self.tabs.count()-1,max(0,self.state.get('active_tab',0) if isinstance(self.state.get('active_tab',0),int) else 0))); self.restoring=False; self.refresh_groups(); self.timer=QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(10000); self.init_cloud()
-        for key,fn in [('Ctrl+Shift+N',lambda:self.launch_mode('--private')),('Ctrl+Shift+B',self.toggle_bookmarks),('Ctrl+D',self.bookmark),('Ctrl+Shift+O',self.bookmark_folders),('Ctrl+T',lambda:self.new_tab(self.home_url())),('Ctrl+L',self.address.setFocus),('Ctrl+W',lambda:self.close_tab(self.tabs.currentIndex())),('Ctrl+Shift+T',self.reopen),('Ctrl+F',self.find_page),('Ctrl+H',lambda:self.shelf('history')),('Ctrl+J',self.download_manager),('Ctrl+Shift+S',self.split_screen),('F9',self.focus_mode),('F12',self.toggle_devtools),('Ctrl+Shift+I',self.toggle_devtools),('Ctrl+U',self.view_source),('Ctrl+Shift+C',lambda:self.open_devtools(inspect=True)),('Ctrl++',lambda:self.zoom_page(.1)),('Ctrl+=',lambda:self.zoom_page(.1)),('Ctrl+-',lambda:self.zoom_page(-.1)),('Ctrl+0',self.zoom_page)]:
+        for key,fn in [('Ctrl+Shift+A',self.search_tabs),('Ctrl+Shift+D',self.bookmark_all_tabs),('Ctrl+Shift+N',lambda:self.launch_mode('--private')),('Ctrl+Shift+B',self.toggle_bookmarks),('Ctrl+D',self.bookmark),('Ctrl+Shift+O',self.bookmark_folders),('Ctrl+T',lambda:self.new_tab(self.home_url())),('Ctrl+L',self.address.setFocus),('Ctrl+W',lambda:self.close_tab(self.tabs.currentIndex())),('Ctrl+Shift+T',self.reopen),('Ctrl+F',self.find_page),('Ctrl+H',lambda:self.shelf('history')),('Ctrl+J',self.download_manager),('Ctrl+Shift+S',self.split_screen),('F9',self.focus_mode),('F12',self.toggle_devtools),('Ctrl+Shift+I',self.toggle_devtools),('Ctrl+U',self.view_source),('Ctrl+Shift+C',lambda:self.open_devtools(inspect=True)),('Ctrl++',lambda:self.zoom_page(.1)),('Ctrl+=',lambda:self.zoom_page(.1)),('Ctrl+-',lambda:self.zoom_page(-.1)),('Ctrl+0',self.zoom_page)]:
             from PyQt6.QtGui import QShortcut,QKeySequence
             s=QShortcut(QKeySequence(key),self); s.activated.connect(fn)
+    def _chrome_is_home(self,v): return is_home(self,v.url())
+    def _chrome_private(self): return PRIVATE
     def open_group(self,name):
         menu=self.menus[name]
         for other in self.menus.values():
@@ -898,7 +901,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.51.1-dev.5 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.52.0-dev.1 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
