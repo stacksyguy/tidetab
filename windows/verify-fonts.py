@@ -4,7 +4,7 @@ from PyQt6.QtWidgets import QApplication
 from PyQt6.QtGui import QFontDatabase
 import sys
 
-FAMILIES = ('Google Sans', 'Google Sans Text', 'Inter', 'Roboto', 'Lexend',
+FAMILIES = ('Google Sans', 'Inter', 'Roboto', 'Lexend',
             'Atkinson Hyperlegible', 'OpenDyslexic')
 
 def main():

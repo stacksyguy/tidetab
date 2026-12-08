@@ -3,7 +3,7 @@
 import json, urllib.request, sys, argparse, time
 from pathlib import Path
 from urllib.parse import quote
-parser=argparse.ArgumentParser(); parser.add_argument("--only", choices=["Google Sans Text","Google Sans","Inter","Roboto","Lexend","Atkinson Hyperlegible","OpenDyslexic"]); args=parser.parse_args()
+parser=argparse.ArgumentParser(); parser.add_argument("--only", choices=["Google Sans","Inter","Roboto","Lexend","Atkinson Hyperlegible","OpenDyslexic"]); args=parser.parse_args()
 if not (sys.platform.startswith('linux') or sys.platform in ('win32','darwin')):
     raise SystemExit('Automatic font installation is not supported on this platform.')
 from platform_support import data_root
@@ -28,7 +28,7 @@ def save(url,path):
         raise RuntimeError('Invalid font file: '+path.name)
     path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_suffix(path.suffix+'.part'); tmp.write_bytes(data); tmp.replace(path)
 failed=[]
-for name,repo,folder in [('Google Sans','google/fonts','ofl/googlesans'),('Google Sans Text','google/fonts','ofl/googlesanstext'),('Inter','google/fonts','ofl/inter'),('Roboto','google/fonts','ofl/roboto'),('Lexend','google/fonts','ofl/lexend'),('Atkinson Hyperlegible','google/fonts','ofl/atkinsonhyperlegible'),('OpenDyslexic','antijingoist/opendyslexic','')]:
+for name,repo,folder in [('Google Sans','google/fonts','ofl/googlesans'),('Inter','google/fonts','ofl/inter'),('Roboto','google/fonts','ofl/roboto'),('Lexend','google/fonts','ofl/lexend'),('Atkinson Hyperlegible','google/fonts','ofl/atkinsonhyperlegible'),('OpenDyslexic','antijingoist/opendyslexic','')]:
     if args.only and name != args.only: continue
     try:
         report("Downloading",name)

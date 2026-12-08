@@ -483,7 +483,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.51.1-dev.2'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.51.1-dev.4'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -853,7 +853,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         f=section('Appearance','Choose a palette and how the browser moves.'); theme=QComboBox(); theme.addItems(['System','Light','Dark','Seafoam','Warm Sand','Dark Slate']); theme.setCurrentText(self.state['theme']); f.addRow('Theme',theme); motion=toggle(f,'Smooth animations',self.state.get('animations',True)); website=QComboBox(); website.addItems(['Follow browser','Always dark','Original website']); website.setCurrentText(self.state['website_theme']); f.addRow('Website appearance',website); website.setToolTip('Follow browser: native website themes, no forced recoloring. Always dark: experimental Chromium recoloring, may alter images. Original website: no forced recoloring.'); explore=toggle(f,'Explore · larger controls',self.state['explore'])
         f=section('Accessibility','Choose a specialized reading font. If none are installed, run python install-fonts.py in the TideTab folder, then restart. No silent system-font fallback.'); reading=toggle(f,'Dyslexia-friendly reading font',self.state['reading_font']); spacing=toggle(f,'Extra reading spacing',self.state['reading_spacing'])
         ui_font=QComboBox(); ui_font.addItem('System default')
-        ui_font.addItems([name for name in ('Google Sans','Google Sans Text','Inter','Roboto','Lexend','Atkinson Hyperlegible','OpenDyslexic') if name in QFontDatabase.families()]); ui_font.setCurrentText(self.state.get('interface_font','System default')); f.addRow('Interface font',ui_font)
+        ui_font.addItems([name for name in ('Google Sans','Inter','Roboto','Lexend','Atkinson Hyperlegible','OpenDyslexic') if name in QFontDatabase.families()]); ui_font.setCurrentText(self.state.get('interface_font','System default')); f.addRow('Interface font',ui_font)
         ui_size=QSpinBox(); ui_size.setRange(11,20); ui_size.setValue(self.state.get('interface_size',13)); ui_size.setSuffix(' px'); f.addRow('Interface size',ui_size)
         ui_preview=QLabel('TideTab · Search the web · Aa 123'); ui_preview.setWordWrap(True); f.addRow('Interface preview',ui_preview)
         def preview_ui():
@@ -898,7 +898,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.51.1-dev.2 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.51.1-dev.4 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -1097,7 +1097,7 @@ if __name__=='__main__':
     if sys.platform in ('win32','darwin'):
         from platform_support import data_root
         for font_file in (data_root()/"fonts").rglob("*"):
-            if font_file.suffix.lower() in (".ttf", ".otf"): QFontDatabase.addApplicationFont(str(font_file))
+            if font_file.suffix.lower() in (".ttf", ".otf") and "Google Sans Text" not in font_file.parts: QFontDatabase.addApplicationFont(str(font_file))
     from desktop_theme import picker_palette
     SYSTEM_PALETTE=picker_palette(app)
     if not PRIVATE and '--default' not in sys.argv and '--profile' not in sys.argv:

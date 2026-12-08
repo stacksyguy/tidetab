@@ -1,3 +1,4 @@
+﻿param([switch]$DesktopShortcut, [switch]$OptionalFonts)
 $ErrorActionPreference = 'Stop'
 $App = Join-Path $env:LOCALAPPDATA 'Programs\TideTab'
 $Data = Join-Path $env:LOCALAPPDATA 'TideTab'
@@ -13,7 +14,7 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments) {
 function Test-Python([string]$Exe) {
     if (!(Test-Path -LiteralPath $Exe -PathType Leaf)) { return $false }
     try {
-        & $Exe -c 'import sys,struct; sys.exit(0 if sys.version_info[:2]==(3,12) and struct.calcsize("P")==8 else 1)' 2>$null
+        & $Exe -c 'import sys,struct; sys.exit(0 if sys.version_info[:2]==(3,12) and struct.calcsize(chr(80))==8 else 1)' 2>$null
         return ($LASTEXITCODE -eq 0)
     } catch { return $false }
 }
@@ -43,6 +44,12 @@ try {
             }
         }
         if (!(Test-Python $Base)) {
+            foreach ($Key in @('HKCU:\Software\Python\PythonCore\3.12\InstallPath','HKLM:\Software\Python\PythonCore\3.12\InstallPath')) {
+                $Entry = Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue
+                if ($Entry -and $Entry.ExecutablePath -and (Test-Python $Entry.ExecutablePath)) { $Base = $Entry.ExecutablePath; break }
+            }
+        }
+        if (!(Test-Python $Base)) {
             Write-Host 'Downloading official Python 3.12.10 (64-bit)...'
             $Temp = Join-Path ([IO.Path]::GetTempPath()) ('TideTab-Python-' + [Guid]::NewGuid().ToString() + '.exe')
             try {
@@ -50,12 +57,11 @@ try {
                 Invoke-WebRequest -UseBasicParsing -Uri 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-amd64.exe' -OutFile $Temp
                 $Signature = Get-AuthenticodeSignature -FilePath $Temp
                 if ($Signature.Status -ne 'Valid' -or $Signature.SignerCertificate.Subject -notmatch 'Python Software Foundation') { throw 'Python installer signature is not trusted. Installation stopped.' }
-                $Args = '/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0 Include_pip=1 Include_doc=0 Include_tcltk=0 Shortcuts=0 AssociateFiles=0 TargetDir="' + $Runtime + '"'
-                $Process = Start-Process -FilePath $Temp -ArgumentList $Args -Wait -PassThru
+                $InstallerArgs = '/quiet InstallAllUsers=0 PrependPath=0 Include_launcher=0 Include_test=0 Include_pip=1 Include_doc=0 Include_tcltk=0 Shortcuts=0 AssociateFiles=0 TargetDir="' + $Runtime + '"'
+                $Process = Start-Process -FilePath $Temp -ArgumentList $InstallerArgs -Wait -PassThru
                 if ($Process.ExitCode -ne 0) { throw "Python setup failed (exit $($Process.ExitCode))." }
             } finally { Remove-Item -LiteralPath $Temp -Force -ErrorAction SilentlyContinue }
             $Base = Join-Path $Runtime 'python.exe'
-            # Python may reuse an existing per-user installation; locate it via its registry entry.
             if (!(Test-Python $Base)) {
                 foreach ($Key in @('HKCU:\Software\Python\PythonCore\3.12\InstallPath','HKLM:\Software\Python\PythonCore\3.12\InstallPath')) {
                     $Entry = Get-ItemProperty -LiteralPath $Key -ErrorAction SilentlyContinue
@@ -73,17 +79,30 @@ try {
     Invoke-Checked $Python @('-m','pip','install','--disable-pip-version-check','-r',(Join-Path $App 'requirements-windows.txt'))
     Invoke-Checked $Python @('-m','pip','check')
     Invoke-Checked $Python @('-c','import PyQt6.QtCore, PyQt6.QtWidgets, PyQt6.QtWebEngineWidgets, keyring, cryptography')
-    Write-Host 'Installing TideTab fonts...'
-    Invoke-Checked $Python @((Join-Path $App 'install-fonts.py'))
-    Invoke-Checked $Python @((Join-Path $App 'verify-fonts.py'))
+    $FontWarning = Join-Path $PSScriptRoot 'font-warning.txt'
+    Remove-Item -LiteralPath $FontWarning -Force -ErrorAction SilentlyContinue
+    if ($OptionalFonts) {
+        Write-Host 'Installing optional TideTab fonts...'
+        $FontErrors = @()
+        foreach ($Script in @('install-fonts.py','verify-fonts.py')) {
+            try { Invoke-Checked $Python @((Join-Path $App $Script)) }
+            catch { $FontErrors += $_.Exception.Message; Write-Warning $_.Exception.Message }
+        }
+        if ($FontErrors.Count -gt 0) {
+            Write-Warning 'Some optional fonts could not be installed. TideTab can still run.'
+            Set-Content -LiteralPath $FontWarning -Value ($FontErrors -join [Environment]::NewLine) -Encoding UTF8
+        }
+    } else { Write-Host 'Optional fonts skipped.' }
     $PythonW = Join-Path $Venv 'Scripts\pythonw.exe'
     $Launch = Join-Path $App 'launch-windows.py'
     foreach ($File in @($PythonW,$Launch,(Join-Path $App 'main.py'),(Join-Path $App 'assets\tidetab.ico'))) {
         if (!(Test-Path -LiteralPath $File -PathType Leaf)) { throw "Missing application file: $File" }
     }
-    Write-Host 'Creating Start menu and desktop shortcuts...'
+    Write-Host 'Creating selected shortcuts...'
     $Shell = New-Object -ComObject WScript.Shell
-    foreach ($Folder in @([Environment]::GetFolderPath('Programs'),[Environment]::GetFolderPath('DesktopDirectory'))) {
+    $Folders = @([Environment]::GetFolderPath('Programs'))
+    if ($DesktopShortcut) { $Folders += [Environment]::GetFolderPath('DesktopDirectory') }
+    foreach ($Folder in $Folders) {
         if (!$Folder) { throw 'Windows shortcut folder not found.' }
         New-Item -ItemType Directory -Force $Folder | Out-Null
         $Link = Join-Path $Folder 'TideTab.lnk'
@@ -101,6 +120,7 @@ try {
 } catch {
     Write-Host ('INSTALLATION FAILED: ' + $_.Exception.Message) -ForegroundColor Red
     Write-Host ($_ | Out-String)
+    Write-Host $_.ScriptStackTrace
     Write-Host "Log: $Log"
 } finally {
     if ($Started) { Stop-Transcript | Out-Null }
