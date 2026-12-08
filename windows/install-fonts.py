@@ -23,9 +23,12 @@ def get(url):
             if attempt==2: raise
             time.sleep(2**attempt)
 def save(url,path):
-    data=get(url); path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_suffix(path.suffix+'.part'); tmp.write_bytes(data); tmp.replace(path)
+    data=get(url)
+    if path.suffix.lower() in ('.ttf','.otf') and (len(data)<12 or data[:4] not in (b'\x00\x01\x00\x00',b'OTTO',b'true',b'ttcf')):
+        raise RuntimeError('Invalid font file: '+path.name)
+    path.parent.mkdir(parents=True,exist_ok=True); tmp=path.with_suffix(path.suffix+'.part'); tmp.write_bytes(data); tmp.replace(path)
 failed=[]
-for name,repo,folder in [('Google Sans','google/fonts','ofl/googlesans'),('Google Sans Text','google/fonts','ofl/googlesanstext'),('Inter','google/fonts','ofl/inter'),('Roboto','google/fonts','ofl/roboto'),('Lexend','google/fonts','ofl/lexend'),('Atkinson Hyperlegible','google/fonts','ofl/atkinsonhyperlegible'),('OpenDyslexic','antijingoist/open-dyslexic','')]:
+for name,repo,folder in [('Google Sans','google/fonts','ofl/googlesans'),('Google Sans Text','google/fonts','ofl/googlesanstext'),('Inter','google/fonts','ofl/inter'),('Roboto','google/fonts','ofl/roboto'),('Lexend','google/fonts','ofl/lexend'),('Atkinson Hyperlegible','google/fonts','ofl/atkinsonhyperlegible'),('OpenDyslexic','antijingoist/opendyslexic','')]:
     if args.only and name != args.only: continue
     try:
         report("Downloading",name)
