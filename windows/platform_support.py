@@ -28,11 +28,14 @@ def launch_browser(script, *args):
 
 
 def secret(action, uid, value=None):
-    if sys.platform == 'win32':
+    if sys.platform in ('win32', 'darwin'):
         import keyring
-        from keyring.backends.Windows import WinVaultKeyring
-        from keyring.errors import PasswordDeleteError
-        vault = WinVaultKeyring()
+        if sys.platform == 'darwin':
+            from keyring.backends.macOS import Keyring
+            vault = Keyring()
+        else:
+            from keyring.backends.Windows import WinVaultKeyring
+            vault = WinVaultKeyring()
         if action == 'store':
             vault.set_password('TideTab', uid, value)
             return ''

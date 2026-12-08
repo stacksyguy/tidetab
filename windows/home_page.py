@@ -77,7 +77,7 @@ def local_font_css(family, alias="TideTabLocalUI"):
     from platform_support import data_root
     selected=family
     rules=[]
-    if sys.platform=='win32' and selected in ('Google Sans','Google Sans Text','Inter','Roboto','Lexend','Atkinson Hyperlegible','OpenDyslexic'):
+    if sys.platform in ('win32','darwin') and selected in ('Google Sans','Google Sans Text','Inter','Roboto','Lexend','Atkinson Hyperlegible','OpenDyslexic'):
         for f in sorted((data_root()/'fonts'/selected).glob('*')):
             if f.suffix.lower() not in ('.ttf','.otf'): continue
             try:

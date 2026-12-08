@@ -4,6 +4,12 @@ import sys, json, time, math, os
 _flags = os.environ.get("QTWEBENGINE_CHROMIUM_FLAGS", "")
 if "--disable-smooth-scrolling" not in _flags and "--enable-smooth-scrolling" not in _flags:
     os.environ["QTWEBENGINE_CHROMIUM_FLAGS"] = (_flags + " --enable-smooth-scrolling").strip()
+# Register before loading application modules so an updater cannot replace them mid-startup.
+if __name__=='__main__':
+    from update_guard import register
+    from platform_support import data_root as _update_data_root
+    from pathlib import Path as _UpdatePath
+    _update_process_lock=register(_update_data_root(),_UpdatePath(__file__).resolve().parent)
 from home_page import HomePage, is_home, render, remember_favicon, local_font_css
 from platform_support import data_root, launch_browser, secret
 from completion import Completion, Switch
@@ -477,7 +483,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.51.0-dev.8'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.51.1-dev.1'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -546,7 +552,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         i=self.tabs.indexOf(v)
         if i>=0: self.tabs.setTabText(i,(title or 'New tab')[:28]); self.tabs.setTabToolTip(i,title)
     def install_window_controls(self):
-        if sys.platform=='win32':
+        if sys.platform in ('win32','darwin'):
             self.close_button.hide()
             return
         self.tabs.strip.addWidget(self.close_button,0,Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
@@ -892,7 +898,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.51.0-dev.8 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.51.1-dev.1 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -1042,6 +1048,7 @@ class BrowserWindow(QMainWindow):
         QApplication.instance().setFont(self.base_font)
         browser=Browser(root,self,restore_switch); self.browser=browser
         self.pages.addWidget(browser); self.pages.setCurrentWidget(browser); self.setWindowTitle(browser.windowTitle()); self.setWindowIcon(browser.windowIcon())
+        if hasattr(self,"updates"): browser.menus["Menu"].add_item("Check for updates",self.updates.start)
         if not PRIVATE:mark_used(root)
     def queue_switch(self,root):
         if PRIVATE or root==self.browser.root:return
@@ -1061,6 +1068,10 @@ class BrowserWindow(QMainWindow):
             old.apply_theme(); QMessageBox.warning(self,'Switch profile',str(exc)); return
         self.pages.addWidget(target); self.pages.setCurrentWidget(target)
         self.browser=target; self.setWindowTitle(target.windowTitle())
+        if hasattr(self,"updates"): target.menus["Menu"].add_item("Check for updates",self.updates.start)
+        if getattr(self,"welcome_sync_requested",False):
+            self.welcome_sync_requested=False
+            QTimer.singleShot(0,lambda:target.sync_dialog())
         old_root=old.root
         old.hide(); self.pages.removeWidget(old); old.retire(); sip.delete(old)
         if self.pending_delete == old_root:
@@ -1070,6 +1081,8 @@ class BrowserWindow(QMainWindow):
             except OSError as exc: QMessageBox.warning(self,"Profile cleanup incomplete",str(exc))
         mark_used(root)
     def closeEvent(self,event):
+        if hasattr(self,"updates") and self.updates.pending and not self.browser.prepare_switch():
+            event.ignore(); return
         self.pending=None
         if self.browser is not None:
             self.browser.detach_devtools(); self.browser.save()
@@ -1079,8 +1092,9 @@ if __name__=='__main__':
     if sys.platform == 'win32':
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('TideTab.Browser')
-    app=QApplication(sys.argv); app.setApplicationName('TideTab'); app.setDesktopFileName('tidetab'); app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent/'assets'/'tidetab-app.png'))); app.setStyle('Fusion')
-    if sys.platform == "win32":
+    app=QApplication(sys.argv); app.setApplicationName('TideTab'); app.setDesktopFileName('tidetab'); app.setWindowIcon(QIcon(str(Path(__file__).resolve().parent/'assets'/'tidetab-app.png')))
+    if sys.platform != 'darwin': app.setStyle('Fusion')
+    if sys.platform in ('win32','darwin'):
         from platform_support import data_root
         for font_file in (data_root()/"fonts").rglob("*"):
             if font_file.suffix.lower() in (".ttf", ".otf"): QFontDatabase.addApplicationFont(str(font_file))
@@ -1096,7 +1110,15 @@ if __name__=='__main__':
         elif candidates: ROOT=candidates[0]
         FILE=ROOT/'state.json'
     w=BrowserWindow(ROOT); w.show()
+    if not PRIVATE:
+        from update_ui import Updates
+        w.updates=Updates(w); w.browser.menus["Menu"].add_item("Check for updates",w.updates.start)
     if not PRIVATE: mark_used(ROOT)
     if FIRST_RUN and not PRIVATE and ROOT==data_root():
         QTimer.singleShot(0,lambda:show_welcome(w.browser))
-    sys.exit(app.exec())
+    code=app.exec()
+    if not PRIVATE and hasattr(w,"updates"):
+        try: w.updates.on_exit()
+        except Exception as exc:
+            print("Update scheduling failed:",exc,file=sys.stderr)
+    sys.exit(code)

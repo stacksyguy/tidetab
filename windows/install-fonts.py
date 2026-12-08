@@ -4,10 +4,10 @@ import json, urllib.request, sys, argparse, time
 from pathlib import Path
 from urllib.parse import quote
 parser=argparse.ArgumentParser(); parser.add_argument("--only", choices=["Google Sans Text","Google Sans","Inter","Roboto","Lexend","Atkinson Hyperlegible","OpenDyslexic"]); args=parser.parse_args()
-if not (sys.platform.startswith('linux') or sys.platform == 'win32'):
-    raise SystemExit('Automatic font installation is currently Linux-only.')
+if not (sys.platform.startswith('linux') or sys.platform in ('win32','darwin')):
+    raise SystemExit('Automatic font installation is not supported on this platform.')
 from platform_support import data_root
-root=data_root()/'fonts' if sys.platform == 'win32' else Path.home()/'.local/share/fonts/tidetab'
+root=data_root()/'fonts' if sys.platform in ('win32','darwin') else Path.home()/'.local/share/fonts/tidetab'
 root.mkdir(parents=True,exist_ok=True)
 log_path=root.parent/'font-install.log'
 log_path.write_text('', encoding='utf-8')
