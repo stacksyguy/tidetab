@@ -22,6 +22,11 @@ from bookmark_ui import BookmarkTools
 from bookmark_model import migrate
 from chrome_tab_tools import ChromeTabTools
 from chrome_navigation import ChromeNavigation
+from omnibox import Omnibox
+from home_suggestions import HomeSuggestions
+from recent_tabs import RecentTabs
+from session_logic import saved_url, active_view
+from site_controls import SiteControls
 from cloud_sync import CloudSync
 
 from pathlib import Path
@@ -44,7 +49,7 @@ if '--profile' in sys.argv:
     if not re.fullmatch(r'[A-Za-z0-9_-]{1,40}',name): raise SystemExit('Invalid profile')
     ROOT=ROOT/'profiles'/name; ROOT.mkdir(parents=True,exist_ok=True)
 FILE=ROOT/'state.json'
-DEFAULT={'home_dashboard':True,'download_folder':'','ask_download_location':False,'animations':True,'custom_home':'','theme':'System','engine':'DuckDuckGo','custom':'https://duckduckgo.com/?q={query}','minutes':1440,'block':True,'explore':False,'history':[],'bookmarks':[],'drift':[],'tabs':[]}
+DEFAULT={'online_suggestions':True,'site_zoom':{},'site_permissions':{},'home_dashboard':True,'download_folder':'','ask_download_location':False,'animations':True,'custom_home':'','theme':'System','engine':'DuckDuckGo','custom':'https://duckduckgo.com/?q={query}','minutes':1440,'block':True,'explore':False,'history':[],'bookmarks':[],'drift':[],'tabs':[]}
 ENGINES={'DuckDuckGo':'https://duckduckgo.com/?q={query}','Google':'https://www.google.com/search?q={query}','Brave':'https://search.brave.com/search?q={query}','Bing':'https://www.bing.com/search?q={query}'}
 HOMES={'Google':'https://www.google.com/','DuckDuckGo':'https://duckduckgo.com/','Brave':'https://search.brave.com/','Bing':'https://www.bing.com/'}
 class Blocker(QWebEngineUrlRequestInterceptor):
@@ -460,7 +465,7 @@ class DownloadButton(QToolButton):
             total=sum(max(0,r.totalBytes()) for r in active); received=sum(r.receivedBytes() for r in active); p.setPen(QPen(QColor('#69d9c6'),2)); p.drawArc(QRectF(2,2,28,28),90*16,-int(360*16*min(1,received/total)) if total else -90*16)
         p.end()
 
-class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation):
+class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation, SiteControls, RecentTabs):
     def __init__(self, root, host, restore_switch=False):
         super().__init__(host.pages); self.setWindowFlags(Qt.WindowType.Widget); self.host=host; self.root=root; self.state_file=root/'state.json'; self.retiring=False; self.state=json.loads(json.dumps(DEFAULT))
         try:
@@ -484,8 +489,9 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         self.profile=QWebEngineProfile(self) if PRIVATE else QWebEngineProfile('TideTab',self)
         if not PRIVATE:
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
+        self.profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.AskEveryTime)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.52.0-dev.3'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.52.0-dev.5'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -493,11 +499,11 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         self.nav_actions={}
         for label,fn in [('Back',lambda:self.current() and self.current().back()),('Forward',lambda:self.current() and self.current().forward()),('Reload',lambda:self.current() and self.current().reload()),('Home',self.home),('New tab',lambda:self.new_tab(self.home_url()))]:
             self.nav_actions[label]=self.bar.addAction(label,fn)
-        self.address=QLineEdit(); self.address.setClearButtonEnabled(False); self.address.setMinimumWidth(100); self.address.setPlaceholderText('Search or enter an address'); self.address.returnPressed.connect(self.navigate); self.bar.addWidget(self.address); self.suggestion_model=QStringListModel(self); self.completer=QCompleter(self.suggestion_model,self); self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive); self.completer.setFilterMode(Qt.MatchFlag.MatchContains); self.address.setCompleter(self.completer); self.address.textEdited.connect(self.suggestions)
+        self.address=QLineEdit(); self.address.setClearButtonEnabled(False); self.address.setMinimumWidth(100); self.address.setPlaceholderText('Search or enter an address'); self.address.returnPressed.connect(self.navigate); self.bar.addWidget(self.address); self.suggestion_model=QStringListModel(self); self.completer=QCompleter(self.suggestion_model,self); self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive); self.completer.setFilterMode(Qt.MatchFlag.MatchContains); self.address.setCompleter(self.completer); self.omnibox=Omnibox(self); self.address.textEdited.connect(self.omnibox.edit)
         self.nav_actions['Save']=self.bar.addAction('Save',self.bookmark)
         self.download_button=DownloadButton(self); self.bar.addWidget(self.download_button); self.download_button.clicked.connect(self.download_manager); self.download_popup=None
         self.menu_buttons={}; self.menus={}
-        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',self.bookmark_folders),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen),('Bookmark all tabs',self.bookmark_all_tabs)]),('Workspace','Workspace — tab and reading tools',[('Search tabs',self.search_tabs),('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
+        groups=[('Library','Library — history, bookmarks and drifted tabs',[('History',lambda:self.shelf('history')),('Bookmarks',self.bookmark_folders),('Drifted shelf',lambda:self.shelf('drift')),('Reopen closed tab',self.reopen),('Recently closed tabs',self.recently_closed_tabs),('Bookmark all tabs',self.bookmark_all_tabs)]),('Workspace','Workspace — tab and reading tools',[('Search tabs',self.search_tabs),('Canvas Stream',self.canvas),('Focus mode',self.focus_mode),('Split screen',self.split_screen),('Pin / unpin current tab',self.pin),('Reader view',self.reader),('Read aloud',self.speak),('Explain Simply',self.explain),('Explore hub',self.explore_hub)]),('Developer','Developer tools and page source',[('Developer tools     F12',self.toggle_devtools),('View page source     Ctrl+U',self.view_source),('Inspect element',lambda:self.open_devtools(inspect=True))]),('Menu','TideTab menu',[('Find in page',self.find_page),('Copy page link',self.copy_page_link),('Zoom in',lambda:self.zoom_page(.1)),('Zoom out',lambda:self.zoom_page(-.1)),('Reset zoom',self.zoom_page),('Settings',self.settings)])]
         for name,tip,items in groups:
             button=TideMenuButton(self) if name=='Menu' else QToolButton(); button.setText(name if name!='Menu' else ''); button.setToolTip(tip); button.setAccessibleName(name); button.setFixedSize(32,32); button.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonIconOnly)
             menu=RoundedMenu(self); heading=QLabel(name if name!='Menu' else 'TideTab'); heading.setContentsMargins(12,5,12,5); heading.setStyleSheet('font-weight:600;'); menu.items.addWidget(heading)
@@ -509,16 +515,18 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         for button in self.bar.findChildren(QToolButton)+[self.tabs.cornerWidget()]:
             button.setCursor(Qt.CursorShape.PointingHandCursor); button._motion=HoverOverlay(button,self)
         self.nav_actions['New tab'].setVisible(False)
-        self.init_essentials(); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
+        self.init_essentials(); self.menus['Menu'].add_item('Site permissions',self.manage_site_permissions); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
+        restored_views=[]
         saved_pins=self.state.get('pinned_tabs',[])
         if not isinstance(saved_pins,list):saved_pins=[]
         memberships=self.state.get('tab_group_membership',[])
         if not isinstance(memberships,list):memberships=[]
         for index,url in enumerate(urls or [self.home_url()]):
-            v=self.new_tab(url)
+            v=self.new_tab(url or self.home_url()); restored_views.append(v)
             if urls and index in saved_pins:self.set_pinned(v,True)
             elif urls and index<len(memberships):self.restore_group(v,memberships[index])
-        self.tabs.setCurrentIndex(min(self.tabs.count()-1,max(0,self.state.get('active_tab',0) if isinstance(self.state.get('active_tab',0),int) else 0))); self.restoring=False; self.refresh_groups(); self.timer=QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(10000); self.init_cloud()
+        selected=active_view(restored_views,self.state.get('active_tab',0)); self.tabs.setCurrentIndex(self.tabs.indexOf(selected)); self.restoring=False; self.refresh_groups(); self.timer=QTimer(self); self.timer.timeout.connect(self.tick); self.timer.start(10000); self.init_cloud()
+        self._session_timer=QTimer(self); self._session_timer.setSingleShot(True); self._session_timer.setInterval(350); self._session_timer.timeout.connect(self.save); self.fluid.tabMoved.connect(lambda *_:self.schedule_session_save()); self.home_suggestions=HomeSuggestions(self,is_home); self.schedule_session_save()
         self.init_chrome_navigation()
         for key,fn in [('Ctrl+Shift+A',self.search_tabs),('Ctrl+Shift+D',self.bookmark_all_tabs),('Ctrl+Shift+N',lambda:self.launch_mode('--private')),('Ctrl+Shift+B',self.toggle_bookmarks),('Ctrl+D',self.bookmark),('Ctrl+Shift+O',self.bookmark_folders),('Ctrl+T',lambda:self.new_tab(self.home_url())),('Ctrl+L',self.address.setFocus),('Ctrl+W',lambda:self.close_tab(self.tabs.currentIndex())),('Ctrl+Shift+T',self.reopen),('Ctrl+F',self.find_page),('Ctrl+H',lambda:self.shelf('history')),('Ctrl+J',self.download_manager),('Ctrl+Shift+S',self.split_screen),('F9',self.focus_mode),('F12',self.toggle_devtools),('Ctrl+Shift+I',self.toggle_devtools),('Ctrl+U',self.view_source),('Ctrl+Shift+C',lambda:self.open_devtools(inspect=True)),('Ctrl++',lambda:self.zoom_page(.1)),('Ctrl+=',lambda:self.zoom_page(.1)),('Ctrl+-',lambda:self.zoom_page(-.1)),('Ctrl+0',self.zoom_page)]:
             from PyQt6.QtGui import QShortcut,QKeySequence
@@ -536,10 +544,12 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         super().resizeEvent(event)
         if hasattr(self,'fluid'): self.fluid.setMaximumWidth(max(80,self.width()-65))
     def current(self): return self.tabs.currentWidget()
+    def schedule_session_save(self):
+        if not PRIVATE and not self.retiring and not getattr(self,'restoring',False) and hasattr(self,'_session_timer'):self._session_timer.start()
     def save(self):
         if PRIVATE or self.retiring or getattr(self,'restoring',False):return True
         views=[self.tabs.widget(i) for i in range(self.tabs.count()) if self.tabs.widget(i) not in self.closing]
-        self.state['tabs']=[v.url().toString() or v.page().requestedUrl().toString() for v in views]; self.state['active_tab']=views.index(self.current()) if self.current() in views else 0; self.state['pinned_tabs']=[i for i,v in enumerate(views) if v in self.pinned]
+        self.state['tabs']=[saved_url(v.url().toString(),v.page().requestedUrl().toString(),getattr(v,'_session_url','')) for v in views]; self.state['active_tab']=views.index(self.current()) if self.current() in views else 0; self.state['pinned_tabs']=[i for i,v in enumerate(views) if v in self.pinned]
         self.state['tab_groups'],self.state['tab_group_membership']=self.group_snapshot(views)
         try:
             payload=json.dumps(self.state,indent=2)
@@ -547,12 +557,12 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             tmp=self.state_file.with_suffix('.tmp'); tmp.write_text(payload); tmp.replace(self.state_file); self._saved_payload=payload; return True
         except OSError as exc:self.statusBar().showMessage('Could not save browsing data: '+str(exc),5000); return False
     def new_tab(self,url=None):
-        v=View(self); v.loading=False; v.progress=0; self.style_page(v); v.loadProgress.connect(lambda n:self.progress_changed(v,n)); v.loadStarted.connect(lambda:self.loading(v,True)); v.loadFinished.connect(lambda ok:self.loading(v,False)); i=self.tabs.addTab(v,'New tab'); self.tabs.setCurrentIndex(i)
+        v=View(self); v._session_url=url or ''; v.loading=False; v.progress=0; self.style_page(v); v.loadProgress.connect(lambda n:self.progress_changed(v,n)); v.loadStarted.connect(lambda:self.loading(v,True)); v.loadFinished.connect(lambda ok:self.loading(v,False)); i=self.tabs.addTab(v,'New tab'); self.tabs.setCurrentIndex(i)
         v.iconChanged.connect(lambda icon:remember_favicon(self,v,icon)); v.iconChanged.connect(lambda icon:self.update_bookmark_icon(v.url().toString(),icon)); v.iconChanged.connect(lambda icon:self.tabs.setTabIcon(self.tabs.indexOf(v),icon) if self.tabs.indexOf(v)>=0 else None); v.titleChanged.connect(lambda title:self.title(v,title)); v.urlChanged.connect(lambda u:self.url_changed(v,u)); v.loadFinished.connect(lambda ok:self.record(v) if ok else None)
         if url:
             if is_home(self,QUrl(url)): url=render(self,ENGINES.get(self.state["engine"],self.state["custom"]))
-            v.setUrl(QUrl(url))
-        return v
+            v._session_url=url; v.setUrl(QUrl(url))
+        self.schedule_session_save(); return v
     def title(self,v,title):
         i=self.tabs.indexOf(v)
         if i>=0: self.tabs.setTabText(i,(title or 'New tab')[:28]); self.tabs.setTabToolTip(i,title)
@@ -562,16 +572,20 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             return
         self.tabs.strip.addWidget(self.close_button,0,Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
     def url_changed(self,v,u):
+        if not u.isEmpty():v._session_url=u.toString()
+        self.schedule_session_save()
         if is_home(self,u) and u.fragment() in ('customize','drift'):
             v.page().dispatch_home_action(u.fragment())
             v.page().runJavaScript("history.replaceState(null, '', location.pathname + location.search)")
+        self.apply_site_zoom(v,u)
         self.style_page(v)
-        if v==self.current(): self.address.setText('' if is_home(self,u) else u.toString())
+        if v==self.current(): self.omnibox.cancel(); self.address.setText('' if is_home(self,u) else u.toString())
     def changed(self,i):
         if self.retiring:return
         v=self.current()
         if v and not getattr(self,'restoring',False) and hasattr(self,'group_defs') and self.group_defs.get(self.group_for(v),{}).get('collapsed'):self.refresh_groups()
-        if v: v.touched=time.time(); self.address.setText('' if is_home(self,v.url()) else v.url().toString()); self.fluid.loading=v.loading; self.fluid.update(); self.wave.begin(v.progress) if v.loading else self.wave.reset()
+        if v: self.omnibox.cancel(); v.touched=time.time(); self.address.setText('' if is_home(self,v.url()) else v.url().toString()); self.fluid.loading=v.loading; self.fluid.update(); self.wave.begin(v.progress) if v.loading else self.wave.reset()
+        self.schedule_session_save()
     def loading(self,v,active):
         v.loading=active
         if active: v.progress=0
@@ -625,10 +639,13 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         for old in scripts.find('TideTabReading'): scripts.remove(old)
         hook=QWebEngineScript(); hook.setName('TideTabReading'); hook.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentReady); hook.setWorldId(QWebEngineScript.ScriptWorldId.ApplicationWorld.value); hook.setRunsOnSubFrames(True); hook.setSourceCode(js); scripts.insert(hook)
         v.page().runJavaScript(js,QWebEngineScript.ScriptWorldId.ApplicationWorld.value)
-    def navigate(self):
-        s=self.address.text().strip()
+    def navigate(self,force_search=False,selected=None):
+        s=(self.address.text() if selected is None else selected).strip()
         if not s:return
-        if s.startswith(('https://','http://','about:')): url=s
+        force_search=force_search or s in self.omnibox.remote
+        self.omnibox.cancel()
+        if force_search: url=ENGINES.get(self.state['engine'],self.state['custom']).replace('{query}',quote_plus(s))
+        elif s.startswith(('https://','http://','about:')): url=s
         elif ' ' not in s and (s=='localhost' or s.startswith('localhost:') or s.startswith('localhost/')): url='http://'+s
         elif ' ' not in s and '.' in s: url='https://'+s
         else: url=ENGINES.get(self.state['engine'],self.state['custom']).replace('{query}',quote_plus(s))
@@ -651,13 +668,14 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         u=v.url().toString()
         if u.startswith(('http://','https://')):
             self.state['history'].insert(0,{'url':u,'title':v.title() or u,'time':time.time()}); self.state['history']=self.state['history'][:3000]; self.save()
-    def close_tab(self,i):
+    def close_tab(self,i,remember=True):
         if not 0<=i<self.tabs.count():return
         v=self.tabs.widget(i)
         if v is None:return
         if v in self.closing:return
+        if remember:self.remember_closed(v,i)
         self.closing.add(v); self.pinned.discard(v)
-        if v.url().scheme() in ('http','https'): self.closed.append(v.url().toString()); self.closed=self.closed[-30:]
+        self.schedule_session_save()
         if self.state.get('animations',True):
             self.fluid.dying[id(v)]=time.monotonic(); self.fluid.wake(); QTimer.singleShot(310,lambda:self.finish_close(v))
         else:self.finish_close(v)
@@ -687,7 +705,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if u.startswith(('http://','https://')):
                     entry={'url':u,'title':v.title() or u}; g=self.group_for(v)
                     if g in self.group_defs:entry.update(group_id=g,group=dict(self.group_defs[g]))
-                    self.state['drift'].insert(0,entry); self.close_tab(i)
+                    self.state['drift'].insert(0,entry); self.close_tab(i,remember=False)
         for i in range(self.tabs.count()):
             v=self.tabs.widget(i); age=max(0,time.time()-v.touched); fraction=min(1,age/max(1,self.state['minutes']*60)); color=QColor(self.palette().color(__import__('PyQt6.QtGui',fromlist=['QPalette']).QPalette.ColorRole.WindowText)); color.setAlphaF(1 if v==self.current() else 1-.55*fraction); self.fluid.setTabTextColor(i,color)
         self.save()
@@ -748,13 +766,6 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if self.download_popup is not None and self.download_popup.isVisible():
             return  # Existing popup refreshes its rows automatically.
         self.download_manager()
-    def suggestions(self, text):
-        values=[]
-        for entry in self.state['bookmarks']+self.state['history']:
-            url=entry['url']
-            if text.lower() in (entry['title']+' '+url).lower() and url not in values: values.append(url)
-            if len(values)>=12: break
-        self.suggestion_model.setStringList(values)
     def download_started(self,req):
         for signal in (req.receivedBytesChanged,req.totalBytesChanged,req.stateChanged):
             signal.connect(self.download_button.refresh)
@@ -801,7 +812,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         pane=QWidget(); layout=QVBoxLayout(pane); layout.setContentsMargins(0,0,0,0); address=QLineEdit(url); layout.addWidget(address); view=View(self); self.split_view=pane; layout.addWidget(view,1); self.splitter.addWidget(pane); self.splitter.setSizes([self.width()//2,self.width()//2]); self.style_page(view)
         def navigate_side():
             text=address.text().strip(); target=text if text.startswith(('https://','http://')) else ENGINES.get(self.state['engine'],self.state['custom']).replace('{query}',quote_plus(text)); view.setUrl(QUrl(target))
-        address.returnPressed.connect(navigate_side); view.urlChanged.connect(lambda u:(address.setText(u.toString()),self.style_page(view))); view.loadFinished.connect(lambda ok:self.record(view) if ok else None); view.setUrl(QUrl(url))
+        address.returnPressed.connect(navigate_side); view.urlChanged.connect(lambda u:(address.setText(u.toString()),self.apply_site_zoom(view,u),self.style_page(view))); view.loadFinished.connect(lambda ok:self.record(view) if ok else None); view.setUrl(QUrl(url))
     def focus_mode(self):
         self.focus_active=not self.focus_active
         self.tabs.strip_host.setVisible(not self.focus_active)
@@ -813,8 +824,6 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
     def canvas(self):
         from living import canvas_dialog
         canvas_dialog(self)
-    def reopen(self):
-        if self.closed: self.new_tab(self.closed.pop())
     def set_pinned(self,v,pinned):
         i=self.tabs.indexOf(v)
         if i<0 or v in self.closing:return
@@ -866,6 +875,8 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             font=QFont(font_choice.currentText() if self.reading_families() else self.original_font.family()); font.setPointSize(15); font.setLetterSpacing(QFont.SpacingType.PercentageSpacing,100+letters.value() if spacing.isChecked() else 100); font.setWordSpacing(words.value()/100*20 if spacing.isChecked() else 0); reading_preview.setFont(font)
         font_choice.currentTextChanged.connect(update_reading_preview); letters.valueChanged.connect(update_reading_preview); words.valueChanged.connect(update_reading_preview); spacing.toggled.connect(update_reading_preview); update_reading_preview()
         f=section('Search & home','Choose where Home and new tabs take you.'); engine=QComboBox(); engine.addItems(list(ENGINES)+['Custom']); engine.setCurrentText(self.state['engine']); f.addRow('Search engine',engine); custom=QLineEdit(self.state['custom']); f.addRow('Search URL ({query})',custom); custom_home=QLineEdit(self.state.get('custom_home','')); custom_home.setPlaceholderText('Optional HTTPS homepage'); f.addRow('Custom homepage',custom_home); dashboard=toggle(f,'Use TideTab Home',self.state.get('home_dashboard',True))
+        online=toggle(f,'Online search suggestions',self.state.get('online_suggestions',True) and not PRIVATE); online.setEnabled(not PRIVATE)
+        note=QLabel('When enabled, partial search text is sent to your selected search engine. Disabled in private windows and for custom search engines.'); note.setWordWrap(True); f.addRow(note)
         def custom_fields():
             enabled=engine.currentText()=='Custom'; custom.setEnabled(enabled); custom_home.setEnabled(enabled)
         engine.currentTextChanged.connect(lambda _:custom_fields()); custom_fields()
@@ -893,7 +904,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.52.0-dev.3 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.52.0-dev.5 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -917,10 +928,10 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if '{query}' not in custom.text() or u.scheme()!='https' or not u.host(): QMessageBox.warning(d,'Invalid search URL','Use an HTTPS URL containing {query}.'); return
                 h=QUrl(custom_home.text().strip())
                 if custom_home.text().strip() and (h.scheme()!='https' or not h.host()): QMessageBox.warning(d,'Invalid homepage','Use a valid HTTPS homepage.'); return
-            self.state.update(interface_font=ui_font.currentText(),interface_size=ui_size.value(),home_dashboard=dashboard.isChecked(),google_integration=google_link.isChecked(),download_folder=folder.text(),ask_download_location=ask.isChecked(),animations=motion.isChecked(),website_theme=website.currentText(),reading_font=reading.isChecked(),reading_family=font_choice.currentText() if self.reading_families() else self.state['reading_family'],reading_spacing=spacing.isChecked(),letter_spacing=letters.value(),word_spacing=words.value(),line_spacing=lines.value(),custom_home=custom_home.text().strip(),theme=theme.currentText(),engine=engine.currentText(),custom=custom.text(),minutes=minutes.value(),auto_archive=archive.isChecked(),protect_saved=protect.isChecked(),block=block.isChecked(),explore=explore.isChecked()); self.apply_theme(); self.refresh_home(); self.save(); d.accept()
+            self.state.update(online_suggestions=online.isChecked(),interface_font=ui_font.currentText(),interface_size=ui_size.value(),home_dashboard=dashboard.isChecked(),google_integration=google_link.isChecked(),download_folder=folder.text(),ask_download_location=ask.isChecked(),animations=motion.isChecked(),website_theme=website.currentText(),reading_font=reading.isChecked(),reading_family=font_choice.currentText() if self.reading_families() else self.state['reading_family'],reading_spacing=spacing.isChecked(),letter_spacing=letters.value(),word_spacing=words.value(),line_spacing=lines.value(),custom_home=custom_home.text().strip(),theme=theme.currentText(),engine=engine.currentText(),custom=custom.text(),minutes=minutes.value(),auto_archive=archive.isChecked(),protect_saved=protect.isChecked(),block=block.isChecked(),explore=explore.isChecked()); self.omnibox.cancel(); self.apply_theme(); self.refresh_home(); self.save(); d.accept()
         save.setObjectName("primaryAction"); save.clicked.connect(commit); from polish import fade; fade(self,d); d.exec()
     def clear_history(self):
-        if QMessageBox.question(self,'Clear history','Remove saved browsing history?')==QMessageBox.StandardButton.Yes: self.state['history']=[]; self.save()
+        if QMessageBox.question(self,'Clear history','Remove saved browsing history?')==QMessageBox.StandardButton.Yes: self.state['history']=[]; self.closed.clear(); self.save()
     def browser_dark(self):
         return self.system_dark if self.state.get("theme")=="System" else self.state.get("theme") in ("Dark","Dark Slate")
     def interface_family(self):
@@ -1022,7 +1033,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             QMessageBox.warning(self,'Switch profile','Browsing data could not be saved. The current profile will stay open.'); return False
         return True
     def retire(self):
-        self.retiring=True; self.restoring=True; self.timer.stop(); self.fluid.anim.stop(); self.wave.reset()
+        self.retiring=True; self.restoring=True; self._session_timer.stop(); self.home_suggestions.timer.stop(); self.timer.stop(); self.fluid.anim.stop(); self.wave.reset()
         if hasattr(self,'account_timer'):self.account_timer.stop()
         if hasattr(self,'sync_timer'):self.sync_timer.stop()
         self.detach_devtools(); self.tabs.blockSignals(True)

@@ -1,7 +1,7 @@
 [Setup]
 AppId=TideTab.Dev.SourceKit
 AppName=TideTab
-AppVersion=0.52.0-dev.3
+AppVersion=0.52.0-dev.5
 DefaultDirName={localappdata}\Programs\TideTab
 DisableDirPage=yes
 PrivilegesRequired=lowest

@@ -1,9 +1,9 @@
 """Release selection and verified application-only updates (standard library)."""
-import hashlib, json, os, re, shutil, sys, tempfile, zipfile
+import hashlib, json, os, re, shutil, sys, tempfile, zipfile, subprocess, ast
 from pathlib import Path, PurePosixPath
 from urllib.request import Request, urlopen
 from urllib.parse import urlsplit, quote
-VERSION='0.52.0-dev.3'
+VERSION='0.52.0-dev.5'
 API='https://api.github.com/repos/stacksyguy/tidetab/releases'
 PREFIX='https://github.com/stacksyguy/tidetab/releases/download/'
 LIMIT=150*1024*1024
@@ -21,13 +21,17 @@ def select(releases, platform=sys.platform, current=VERSION):
     for r in releases:
         tag=r.get('tag_name',''); key=version_key(tag)
         if r.get('draft') or key is None or key<=version_key(current): continue
-        name=f'TideTab-v{tag.lstrip("v")}-{suffix(platform)}.zip'
-        assets={a.get('name'):a for a in r.get('assets',[])}
-        if name not in assets: continue
-        a=assets[name]; digest=a.get('digest') or ''
-        sha=assets.get(name+'.sha256') or assets.get('SHA256SUMS.txt')
-        if not re.fullmatch(r'sha256:[a-fA-F0-9]{64}',digest) and not sha: continue
-        options.append((key, {'tag':tag,'name':name,'url':a['browser_download_url'],'digest':digest,'checksum_url':sha['browser_download_url'] if sha else None}))
+        zip_name=f'TideTab-v{tag.lstrip("v")}-{suffix(platform)}.zip'
+        assets={a.get('name'):a for a in r.get('assets',[]) if isinstance(a,dict)}
+        names=['TideTab-Setup.exe',zip_name] if platform=='win32' else [zip_name]
+        for name in names:
+            if name not in assets: continue
+            a=assets[name]; digest=a.get('digest') or ''
+            sha=assets.get(name+'.sha256') or assets.get('SHA256SUMS.txt')
+            if not re.fullmatch(r'sha256:[a-fA-F0-9]{64}',digest) and not sha: continue
+            if not a.get('browser_download_url','').startswith(PREFIX): continue
+            options.append((key, {'tag':tag,'name':name,'url':a['browser_download_url'],'digest':digest,'checksum_url':sha['browser_download_url'] if sha else None,'kind':'exe' if name.endswith('.exe') else 'zip'}))
+            break
     return max(options,key=lambda x:x[0])[1] if options else None
 
 def request(url,limit):
@@ -66,7 +70,7 @@ def download(release, folder):
     try:
         temp.write_bytes(request(release['url'],LIMIT)); verify(temp,expected); temp.replace(path)
     finally: temp.unlink(missing_ok=True)
-    return {'archive':str(path),'sha256':expected,'tag':release['tag']}
+    return {'archive':str(path),'sha256':expected,'tag':release['tag'],'kind':release.get('kind','zip')}
 
 def payload(archive, stage):
     """Only replace application source/assets; never unpack arbitrary paths."""
@@ -91,6 +95,8 @@ def payload(archive, stage):
 
 def apply_update(record,target):
     target=Path(target).resolve(); verify(record['archive'],record['sha256'])
+    if record.get('kind')=='exe':
+        return apply_windows_installer(record,target)
     if not (target/'main.py').is_file(): raise ValueError('Application directory missing')
     with tempfile.TemporaryDirectory(dir=target.parent) as tmp:
         stage=Path(tmp)/'new'; stage.mkdir(); backup=Path(tmp)/'backup'; backup.mkdir(); payload(record['archive'],stage)
@@ -108,3 +114,33 @@ def apply_update(record,target):
                 if old.exists(): os.replace(old,dst)
                 else: dst.unlink(missing_ok=True)
             raise
+
+
+def installed_version(target):
+    tree=ast.parse((Path(target)/'update_core.py').read_text(encoding='utf-8'))
+    for node in tree.body:
+        if isinstance(node,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='VERSION' for t in node.targets):
+            return ast.literal_eval(node.value)
+    raise ValueError('Installed version could not be verified')
+
+def apply_windows_installer(record,target):
+    """Run only a verified release installer after the browser exits."""
+    if sys.platform!='win32': raise ValueError('Windows installer on a non-Windows system')
+    path=Path(record['archive']).resolve(); target=Path(target).resolve()
+    expected_target=Path(os.environ['LOCALAPPDATA'])/'Programs'/'TideTab'
+    if os.path.normcase(str(target))!=os.path.normcase(str(expected_target.resolve())):
+        raise ValueError('EXE updates require the standard Windows installation directory; install manually instead.')
+    if path.name!='TideTab-Setup.exe': raise ValueError('Unexpected Windows installer filename')
+    if not (target/'main.py').is_file(): raise ValueError('Application directory missing')
+    verify(path,record['sha256'])
+    log=path.parent/'installer-update.log'; log.unlink(missing_ok=True)
+    # Do not select optional tasks during updates; the installer preserves existing shortcuts/fonts.
+    result=subprocess.run([str(path),'/SILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/TASKS=',f'/DIR={target}',f'/LOG={log}'],cwd=str(path.parent))
+    if result.returncode!=0: raise RuntimeError(f'Windows installer failed (exit {result.returncode}). See {log}')
+    if not log.is_file(): raise RuntimeError('Windows installer did not create a verification log')
+    raw=log.read_bytes(); text=raw.decode('utf-16' if raw.startswith((b'\xff\xfe',b'\xfe\xff')) else 'utf-8-sig',errors='replace')
+    if 'TideTab: installation verified' not in text or 'TideTab ERROR:' in text:
+        raise RuntimeError(f'Windows installation was not verified. See {log}')
+    if installed_version(target)!=record['tag'].removeprefix('v'):
+        raise RuntimeError('Installed version does not match the release tag')
+    if not (target/'.venv'/'Scripts'/'pythonw.exe').is_file(): raise RuntimeError('Updated application launcher missing')

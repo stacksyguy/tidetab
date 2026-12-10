@@ -109,7 +109,7 @@ class TabGroups:
             other=next((self.tabs.widget(i) for i in range(self.tabs.count()) if self.tabs.widget(i) not in views and self.tabs.widget(i) not in self.closing and self.fluid.isTabVisible(i)),None)
             if other is None:other=self.new_tab(self.home_url())
             self.tabs.setCurrentIndex(self.tabs.indexOf(other))
-        for v in views:self.close_tab(self.tabs.indexOf(v))
+        for v in views:self.close_tab(self.tabs.indexOf(v),remember=False)
         self.save(); self.refresh_bookmarks()
     def open_saved_group(self,g):
         entry=self.saved_groups.get(g)

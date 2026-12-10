@@ -44,7 +44,10 @@ class Essentials:
         v=self.current()
         if not v:return
         u=v.url(); scheme=u.scheme(); msg='HTTPS address (not a guarantee of site safety)' if scheme=='https' else 'Unencrypted HTTP address' if scheme=='http' else 'Local or internal page'
-        QMessageBox.information(self,'Site information',f'{u.host() or scheme}\n\n{msg}\n\n{u.toDisplayString()}')
+        dialog=QMessageBox(self); dialog.setWindowTitle('Site information'); dialog.setTextFormat(Qt.TextFormat.PlainText); dialog.setText(f'{u.host() or scheme}\n\n{msg}\n\n{u.toDisplayString()}'); settings=dialog.addButton('Site permissions',QMessageBox.ButtonRole.ActionRole); settings.setEnabled(scheme in ('http','https')); dialog.addButton(QMessageBox.StandardButton.Close); dialog.exec()
+        if dialog.clickedButton()==settings:
+            from site_logic import origin_key
+            self.site_permissions_dialog(origin_key(u.toString()))
     def navigation_menu(self,b,p,back):
         v=self.current()
         if not v:return

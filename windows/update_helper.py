@@ -20,10 +20,13 @@ def wait_for_parent(pid):
 
 if __name__=='__main__':
     job=Path(sys.argv[1]); data=json.loads(job.read_text()); wait_for_parent(data['pid'])
+    succeeded=False
     try:
         with exclusive(data['base'],data['target']): apply_update(data['record'],data['target'])
+        succeeded=True
         job.unlink(); Path(data['record']['archive']).unlink(missing_ok=True)
         (Path(data['base'])/'updates'/'result.txt').write_text('Update installed successfully.')
     except Exception:
         (Path(data['base'])/'updates'/'result.txt').write_text('Update failed:\n'+traceback.format_exc())
-    if data['restart']: subprocess.Popen(data['command'],cwd=data['target'])
+    if data['restart'] and (succeeded or data['record'].get('kind')!='exe'):
+        subprocess.Popen(data['command'],cwd=data['target'])

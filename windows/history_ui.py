@@ -49,7 +49,7 @@ def show_history(browser):
         browser.save(); refresh()
     def clear_all():
         if QMessageBox.question(d,'Clear all history?','Remove every saved browsing history entry? This cannot be undone. Bookmarks and downloads will remain.',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.Cancel,QMessageBox.StandardButton.Cancel)==QMessageBox.StandardButton.Yes:
-            browser.state['history'].clear(); browser.save(); search.clear(); refresh()
+            browser.state['history'].clear(); browser.closed.clear(); browser.save(); search.clear(); refresh()
     def open_item(item):
         x=item.data(Qt.ItemDataRole.UserRole)
         if x: browser.new_tab(x['url']); d.accept()

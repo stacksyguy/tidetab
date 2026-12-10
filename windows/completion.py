@@ -100,9 +100,7 @@ class Completion(Connected):
             b=QPushButton(label); b.clicked.connect(fn); row.addWidget(b)
         refresh(); fade(self,d); d.exec()
     def permission(self,p):
-        origin=p.origin().toDisplayString(); kind=p.permissionType().name
-        answer=QMessageBox.question(self,'Website permission',f'{origin}\n\nAllow {kind} for this request?',QMessageBox.StandardButton.Yes|QMessageBox.StandardButton.No,QMessageBox.StandardButton.No)
-        p.grant() if answer==QMessageBox.StandardButton.Yes else p.deny()
+        self.handle_site_permission(p)
     def remember_download(self,req,path):
         if req.state().name!='DownloadCompleted':return
         entries=self.state.setdefault('download_history',[]); entries.insert(0,{'path':path,'time':time.time(),'bytes':req.receivedBytes()}); del entries[500:]; self.save()

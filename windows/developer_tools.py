@@ -93,7 +93,7 @@ class DevToolsMixin:
         v=self.current()
         if v:
             factor=1.0 if not delta else max(.25,min(5.0,round(v.zoomFactor()+delta,2)))
-            v.setZoomFactor(factor); self.statusBar().showMessage(f'Zoom: {factor:.0%}',1800)
+            v.setZoomFactor(factor); self.store_site_zoom(v,factor); self.statusBar().showMessage(f'Zoom: {factor:.0%}',1800)
     def copy_page_link(self):
         from PyQt6.QtWidgets import QApplication
         if self.current(): QApplication.clipboard().setText(self.current().url().toString()); self.statusBar().showMessage('Page link copied',1800)

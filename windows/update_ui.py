@@ -49,7 +49,7 @@ class Updates(QObject):
             else:self.deferred.add(value['tag'])
         else:
             self.pending=value
-            if self.choice('Update verified','The SHA-256 checksum matches. The update will be applied when TideTab closes.','Restart now','Restart later'):
+            if self.choice('Update verified','The SHA-256 checksum matches. '+('The Windows installer will run when TideTab closes.' if value.get('kind')=='exe' else 'The update will be applied when TideTab closes.'),'Restart now','Restart later'):
                 if self.host.browser.prepare_switch():
                     self.restart=True
                     if not self.host.close(): self.restart=False

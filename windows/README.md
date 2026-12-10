@@ -1,9 +1,26 @@
-# v0.52.0-dev.3 — Chrome feature batch 2
+# v0.52.0-dev.5 — Home search and session tools
+
+- Live search suggestions on TideTab Home using the same search provider and privacy setting as the address bar. Local suggestions remain available offline; private mode never sends partial queries. Use arrow keys, Enter, Escape or click.
+- Library → Recently closed tabs lists up to 30 manually closed web tabs in the current browsing session. Reopen retains pin/group information where available. Automatically archived tabs and saved closed groups remain in their own shelves. Clearing browsing history also clears the recent list.
+- Session snapshots are saved shortly after tab creation, selection, movement and URL changes. Startup restoration tracks the active view even when tabs move during group/pin restoration. This restores URLs and tab metadata, not unsaved form contents or full navigation history.
+- Existing Windows installer and EXE update handling retained.
+- Run logic tests: python -m unittest discover -s tests. Native GUI testing remains required.
+
+# v0.52.0-dev.4 — Search suggestions, site controls and EXE updates
+
+- Online suggestions from supported search engines, mixed with bookmark/history matches. Settings → Search & home → Online search suggestions. Partial search text is sent to the selected provider when enabled; private windows and custom engines use local matches only. Provider endpoints may change or be unavailable.
+- Per-host zoom memory, including reset to 100%.
+- Per-origin camera, microphone, location and notification permission choices in Menu → Site permissions and Site information. Changes apply to future requests; reload or stop existing media streams as needed. Existing Chromium permission decisions are no longer used implicitly.
+- Windows updater recognizes verified TideTab-Setup.exe and supports ZIP fallback. Install this release manually if the previous Windows updater cannot recognize the EXE. EXE update failures are reported; the installer does not guarantee rollback of all application/runtime changes.
+- Windows installer retains optional desktop and font tasks.
+- Tests: python -m unittest discover -s tests. GUI, live search provider and native EXE installation require runtime verification.
+
+# v0.52.0-dev.4 — Chrome feature batch 2
 - Nonmodal find bar: Ctrl+F, live match count, Enter/Shift+Enter, Escape.
 - Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp, Ctrl+1–8 / Ctrl+9 (last visible tab). Collapsed groups and closing tabs skipped.
 - Unit tests: python -m unittest discover -s tests
 
-# v0.52.0-dev.3 — Chrome feature batch 1
+# v0.52.0-dev.4 — Chrome feature batch 1
 
 - Search open tabs (Ctrl+Shift+A, Workspace menu). Includes collapsed groups.
 - Bookmark all tabs (Ctrl+Shift+D, Library menu). Saves unique HTTP(S) pages into a new folder; unavailable in private mode.
