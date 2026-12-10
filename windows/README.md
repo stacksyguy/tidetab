@@ -1,4 +1,9 @@
-# v0.52.0-dev.1 — Chrome feature batch 1
+# v0.52.0-dev.3 — Chrome feature batch 2
+- Nonmodal find bar: Ctrl+F, live match count, Enter/Shift+Enter, Escape.
+- Ctrl+Tab / Ctrl+Shift+Tab, Ctrl+PageDown / Ctrl+PageUp, Ctrl+1–8 / Ctrl+9 (last visible tab). Collapsed groups and closing tabs skipped.
+- Unit tests: python -m unittest discover -s tests
+
+# v0.52.0-dev.3 — Chrome feature batch 1
 
 - Search open tabs (Ctrl+Shift+A, Workspace menu). Includes collapsed groups.
 - Bookmark all tabs (Ctrl+Shift+D, Library menu). Saves unique HTTP(S) pages into a new folder; unavailable in private mode.
@@ -15,3 +20,5 @@ Python 3.12 x64 is detected or bootstrapped using the official Authenticode-veri
 Direct script use: `powershell.exe -NoProfile -File .\install-windows.ps1 -DesktopShortcut -OptionalFonts` (omit either switch to skip). Native Windows parsing, compilation and clean-machine installation are not verified here. Test both checkbox states on a fresh Windows machine and with an existing profile before publishing. Install the compiled EXE manually for this installer fix.
 
 Dev.5: normal Inno file installation, visible PowerShell, explicit exit code and fresh success marker verification. Wine is not a supported substitute for native Windows PowerShell.
+
+- Search Tabs popup polished with a compact two-line results layout.
