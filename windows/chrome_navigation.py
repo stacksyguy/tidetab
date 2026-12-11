@@ -52,6 +52,7 @@ class ChromeNavigation:
     def find_page(self):
         if not self.current(): return
         self._find_host.show(); self._find_escape.setEnabled(True)
+        if hasattr(self,"_full_escape"):self._full_escape.setEnabled(False)
         self._find_tab_changed()
         self._find_query.setFocus(); self._find_query.selectAll()
 
@@ -92,4 +93,5 @@ class ChromeNavigation:
 
     def _close_find(self):
         self._find_host.hide(); self._find_escape.setEnabled(False); self._detach_find_view(); self._find_count.clear()
+        if hasattr(self,"_full_escape"):self._full_escape.setEnabled(self._fullscreen_saved is not None)
         if self.current(): self.current().setFocus()

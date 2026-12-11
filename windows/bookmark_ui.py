@@ -131,7 +131,7 @@ class BookmarkTools:
             for g,meta in saved.items():sub.addAction(meta['name'],lambda checked=False,k=g:self.open_saved_group(k))
             m.addSeparator()
         fill(m,''); b.setMenu(m); b.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup); l.addWidget(b,0,Qt.AlignmentFlag.AlignVCenter); strip.end_button=b
-        strip.setFixedHeight(b.height()+7); strip.setVisible(self.state.get('bookmark_bar',True) and not self.focus_active); strip.reflow(); QTimer.singleShot(0,strip.reflow)
+        strip.setFixedHeight(b.height()+7); strip.setVisible(self.state.get('bookmark_bar',True) and not self.focus_active and (getattr(self,'_fullscreen_saved',None) is None or getattr(self,'_full_revealed',False))); strip.reflow(); QTimer.singleShot(0,strip.reflow)
     def bookmark_folders(self):
         migrate(self.state); d=QDialog(self); d.setWindowTitle('Bookmark manager'); d.resize(850,590); l=QVBoxLayout(d); heading(l,'Bookmark manager','Add a page by URL, create nested folders, or import bookmarks from another browser.'); search=QLineEdit(); search.setPlaceholderText('Search titles, folders and URLs'); l.addWidget(search)
         tree=BookmarkTree(lambda item,parent:move(item,parent)); tree.setHeaderLabels(['Name','Address']); tree.header().setSectionResizeMode(0,QHeaderView.ResizeMode.ResizeToContents); tree.header().setStretchLastSection(True); l.addWidget(tree,1)

@@ -87,7 +87,7 @@ class Connected:
     def google_website_signin(self):
         if self.account_private or not self.account_meta: return
         params={"continue":"https://www.google.com/", "Email":self.account_meta.get("email", "")}
-        self.new_tab("https://accounts.google.com/ServiceLogin?"+urlencode(params))
+        self.open_google_signin("https://accounts.google.com/ServiceLogin?"+urlencode(params))
     def account_popup(self):
         if self.account_private:return
         menu=type(self.popup)(self); menu.setFixedWidth(300); menu.setStyleSheet(self.styleSheet())

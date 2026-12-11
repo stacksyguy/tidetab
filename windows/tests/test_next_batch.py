@@ -42,13 +42,13 @@ class Sites(unittest.TestCase):
 
 class Update(unittest.TestCase):
     def asset(self,name,verified=True):
-        return {'name':name,'browser_download_url':updates.PREFIX+'v0.52.0-dev.6/'+name,'digest':'sha256:'+('a'*64) if verified else None}
-    def release(self,*assets): return {'tag_name':'v0.52.0-dev.6','prerelease':True,'assets':assets}
+        return {'name':name,'browser_download_url':updates.PREFIX+'v0.52.0-dev.7/'+name,'digest':'sha256:'+('a'*64) if verified else None}
+    def release(self,*assets): return {'tag_name':'v0.52.0-dev.7','prerelease':True,'assets':assets}
     def test_exe_preferred(self):
-        r=self.release(self.asset('TideTab-Setup.exe'),self.asset('TideTab-v0.52.0-dev.6-Windows-Installer-Kit.zip'))
+        r=self.release(self.asset('TideTab-Setup.exe'),self.asset('TideTab-v0.52.0-dev.7-Windows-Installer-Kit.zip'))
         self.assertEqual(updates.select([r],'win32')['kind'],'exe')
     def test_zip_fallback(self):
-        r=self.release(self.asset('TideTab-Setup.exe',False),self.asset('TideTab-v0.52.0-dev.6-Windows-Installer-Kit.zip'))
+        r=self.release(self.asset('TideTab-Setup.exe',False),self.asset('TideTab-v0.52.0-dev.7-Windows-Installer-Kit.zip'))
         self.assertEqual(updates.select([r],'win32')['kind'],'zip')
     def test_no_exe_elsewhere(self): self.assertIsNone(updates.select([self.release(self.asset('TideTab-Setup.exe'))],'linux'))
     def test_manifest(self): self.assertEqual(updates.select([self.release(self.asset('TideTab-Setup.exe',False),self.asset('SHA256SUMS.txt'))],'win32')['kind'],'exe')
@@ -65,8 +65,8 @@ class Update(unittest.TestCase):
             self.assertFalse((Path(tmp)/'TideTab-Setup.exe').exists())
     def test_windows_installer_verification(self):
         with tempfile.TemporaryDirectory() as tmp:
-            root=Path(tmp); app=root/'Programs'/'TideTab'; app.mkdir(parents=True); (app/'main.py').write_text('pass'); (app/'update_core.py').write_text("VERSION='0.52.0-dev.6'\n"); (app/'.venv'/'Scripts').mkdir(parents=True); (app/'.venv'/'Scripts'/'pythonw.exe').touch()
-            exe=root/'TideTab-Setup.exe'; exe.write_bytes(b'fake installer'); rec={'archive':str(exe),'sha256':updates.hash_file(exe),'kind':'exe','tag':'v0.52.0-dev.6'}
+            root=Path(tmp); app=root/'Programs'/'TideTab'; app.mkdir(parents=True); (app/'main.py').write_text('pass'); (app/'update_core.py').write_text("VERSION='0.52.0-dev.7'\n"); (app/'.venv'/'Scripts').mkdir(parents=True); (app/'.venv'/'Scripts'/'pythonw.exe').touch()
+            exe=root/'TideTab-Setup.exe'; exe.write_bytes(b'fake installer'); rec={'archive':str(exe),'sha256':updates.hash_file(exe),'kind':'exe','tag':'v0.52.0-dev.7'}
             def run(args,**kwargs):
                 (root/'installer-update.log').write_text('TideTab: installation verified'); return Mock(returncode=0)
             with patch('update_core.sys.platform','win32'),patch.dict('os.environ',{'LOCALAPPDATA':tmp}),patch('update_core.subprocess.run',side_effect=run) as proc:
@@ -75,6 +75,6 @@ class Update(unittest.TestCase):
                 with self.assertRaises(RuntimeError): updates.apply_update(rec,app)
     def test_reject_bad_version(self):
         with tempfile.TemporaryDirectory() as tmp:
-            p=Path(tmp); (p/'update_core.py').write_text("VERSION='0.52.0-dev.6'\n"); self.assertEqual(updates.installed_version(p),'0.52.0-dev.6')
+            p=Path(tmp); (p/'update_core.py').write_text("VERSION='0.52.0-dev.7'\n"); self.assertEqual(updates.installed_version(p),'0.52.0-dev.7')
 
 if __name__=='__main__': unittest.main()

@@ -1,4 +1,4 @@
-# v0.52.0-dev.5 — Home search and session tools
+# v0.52.0-dev.6 — Home search and session tools
 
 - Live search suggestions on TideTab Home using the same search provider and privacy setting as the address bar. Local suggestions remain available offline; private mode never sends partial queries. Use arrow keys, Enter, Escape or click.
 - Library → Recently closed tabs lists up to 30 manually closed web tabs in the current browsing session. Reopen retains pin/group information where available. Automatically archived tabs and saved closed groups remain in their own shelves. Clearing browsing history also clears the recent list.
@@ -39,3 +39,8 @@ Direct script use: `powershell.exe -NoProfile -File .\install-windows.ps1 -Deskt
 Dev.5: normal Inno file installation, visible PowerShell, explicit exit code and fresh success marker verification. Wine is not a supported substitute for native Windows PowerShell.
 
 - Search Tabs popup polished with a compact two-line results layout.
+
+## dev.6 desktop tools
+- F11 browser fullscreen, website fullscreen, top-edge controls.
+- Ctrl+P print preview, PDF export, native printing.
+- Temporary download tabs close after acceptance while their underlying view stays alive until the download finishes. Popup self-close and explicit Google website sign-in cleanup are supported conservatively. System-browser OAuth tabs cannot be closed by TideTab.
