@@ -1,9 +1,10 @@
 """Release selection and verified application-only updates (standard library)."""
 import hashlib, json, os, re, shutil, sys, tempfile, zipfile, subprocess, ast
 from pathlib import Path, PurePosixPath
-from urllib.request import Request, urlopen
+from urllib.request import Request
+from secure_http import urlopen
 from urllib.parse import urlsplit, quote
-VERSION='0.52.0-dev.6'
+VERSION='0.52.0-dev.8'
 API='https://api.github.com/repos/stacksyguy/tidetab/releases'
 PREFIX='https://github.com/stacksyguy/tidetab/releases/download/'
 LIMIT=150*1024*1024

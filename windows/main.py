@@ -26,6 +26,7 @@ from omnibox import Omnibox
 from home_suggestions import HomeSuggestions
 from recent_tabs import RecentTabs
 from desktop_tools import DesktopTools
+from password_tools import PasswordTools
 from session_logic import saved_url, active_view
 from site_controls import SiteControls
 from cloud_sync import CloudSync
@@ -446,12 +447,20 @@ class TideMenuButton(QToolButton):
 
 class RoundedMenu(QFrame):
     def __init__(self,owner):
-        super().__init__(owner,Qt.WindowType.Popup|Qt.WindowType.FramelessWindowHint); self.owner=owner; self.setObjectName('roundedPopup'); self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setFixedWidth(260); self.items=QVBoxLayout(self); self.items.setContentsMargins(10,10,10,10); self.items.setSpacing(3); self.anim=QVariantAnimation(self); self.anim.setEasingCurve(QEasingCurve.Type.OutCubic); self.anim.valueChanged.connect(lambda v:self.setWindowOpacity(float(v)))
+        super().__init__(owner,Qt.WindowType.Popup|Qt.WindowType.FramelessWindowHint); self.owner=owner; self.setObjectName('roundedPopup'); self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground); self.setFixedWidth(260); outer=QVBoxLayout(self); outer.setContentsMargins(7,7,7,7); self.scroll=QScrollArea(self); self.scroll.setWidgetResizable(True); self.scroll.setFrameShape(QFrame.Shape.NoFrame); self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff); self.scroll.setStyleSheet('QScrollArea, QScrollArea > QWidget > QWidget {background:transparent;border:0;}'); outer.addWidget(self.scroll); self.content=QWidget(); self.items=QVBoxLayout(self.content); self.items.setContentsMargins(3,3,3,3); self.items.setSpacing(2); self.scroll.setWidget(self.content); self.scroll.setFocusPolicy(Qt.FocusPolicy.NoFocus); self.anim=QVariantAnimation(self); self.anim.setEasingCurve(QEasingCurve.Type.OutCubic); self.anim.valueChanged.connect(lambda v:self.setWindowOpacity(float(v)))
     def add_item(self,label,fn):
-        b=MotionButton(label,self.owner); b.setObjectName('popupItem'); b.clicked.connect(lambda checked=False: self.invoke(fn)); self.items.addWidget(b)
+        b=MotionButton(label,self.owner); b.setObjectName('popupItem'); b.clicked.connect(lambda checked=False: self.invoke(fn)); self.items.addWidget(b); b.installEventFilter(self)
+    def eventFilter(self,obj,event):
+        from PyQt6.QtCore import QEvent
+        if event.type()==QEvent.Type.FocusIn: self.scroll.ensureWidgetVisible(obj,0,4)
+        if event.type()==QEvent.Type.KeyPress:
+            if event.key()==Qt.Key.Key_Escape: self.hide(); return True
+            if event.key() in (Qt.Key.Key_Up,Qt.Key.Key_Down):
+                self.focusNextPrevChild(event.key()==Qt.Key.Key_Down); return True
+        return super().eventFilter(obj,event)
     def invoke(self,fn): self.hide(); fn()
     def open_at(self,anchor):
-        self.adjustSize(); pos=anchor.mapToGlobal(QPoint(anchor.width()-self.width(),anchor.height()+5)); screen=anchor.screen().availableGeometry(); pos.setX(max(screen.left(),min(pos.x(),screen.right()-self.width()+1))); pos.setY(max(screen.top(),min(pos.y(),screen.bottom()-self.height()+1))); self.move(pos); self.anim.stop(); self.setWindowOpacity(.2 if self.owner.state.get('animations',True) else 1.); self.show(); self.anim.setDuration(220 if self.owner.state.get('animations',True) else 0); self.anim.setStartValue(self.windowOpacity()); self.anim.setEndValue(1.); self.anim.start()
+        self.content.adjustSize(); screen=anchor.screen().availableGeometry(); self.setFixedHeight(min(max(40,self.items.sizeHint().height()+16),max(40,int(screen.height()*.65)))); self.scroll.verticalScrollBar().setValue(0); pos=anchor.mapToGlobal(QPoint(anchor.width()-self.width(),anchor.height()+5)); screen=anchor.screen().availableGeometry(); pos.setX(max(screen.left(),min(pos.x(),screen.right()-self.width()+1))); pos.setY(max(screen.top(),min(pos.y(),screen.bottom()-self.height()+1))); self.move(pos); self.anim.stop(); self.setWindowOpacity(.2 if self.owner.state.get('animations',True) else 1.); self.show(); first=self.content.findChild(MotionButton); first.setFocus() if first else None; self.anim.setDuration(220 if self.owner.state.get('animations',True) else 0); self.anim.setStartValue(self.windowOpacity()); self.anim.setEndValue(1.); self.anim.start()
     def paintEvent(self,e):
         p=QPainter(self); p.setRenderHint(QPainter.RenderHint.Antialiasing); p.setBrush(QColor(self.owner.fluid.colors[1])); p.setPen(QPen(QColor(self.owner.fluid.colors[4]),1)); p.drawRoundedRect(QRectF(self.rect()).adjusted(1,1,-1,-1),17,17); p.end()
 
@@ -466,7 +475,7 @@ class DownloadButton(QToolButton):
             total=sum(max(0,r.totalBytes()) for r in active); received=sum(r.receivedBytes() for r in active); p.setPen(QPen(QColor('#69d9c6'),2)); p.drawArc(QRectF(2,2,28,28),90*16,-int(360*16*min(1,received/total)) if total else -90*16)
         p.end()
 
-class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation, SiteControls, RecentTabs, DesktopTools):
+class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation, SiteControls, RecentTabs, DesktopTools, PasswordTools):
     def __init__(self, root, host, restore_switch=False):
         super().__init__(host.pages); self.setWindowFlags(Qt.WindowType.Widget); self.host=host; self.root=root; self.state_file=root/'state.json'; self.retiring=False; self.state=json.loads(json.dumps(DEFAULT))
         try:
@@ -492,7 +501,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.AskEveryTime)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.52.0-dev.6'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.52.0-dev.8'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -516,7 +525,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         for button in self.bar.findChildren(QToolButton)+[self.tabs.cornerWidget()]:
             button.setCursor(Qt.CursorShape.PointingHandCursor); button._motion=HoverOverlay(button,self)
         self.nav_actions['New tab'].setVisible(False)
-        self.init_essentials(); self.menus['Menu'].add_item('Site permissions',self.manage_site_permissions); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
+        self.init_essentials(); self.menus['Menu'].add_item('Site permissions',self.manage_site_permissions); self.menus['Menu'].add_item('Password manager',self.manage_password); self.menus['Menu'].add_item('Fill saved login',self.fill_password); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
         restored_views=[]
         saved_pins=self.state.get('pinned_tabs',[])
         if not isinstance(saved_pins,list):saved_pins=[]
@@ -909,7 +918,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.52.0-dev.6 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.52.0-dev.8 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -986,13 +995,13 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         QTabBar {{background:{bg};}}
         QTabBar::close-button {{subcontrol-position:right;}}
         QPushButton {{background:{panel};border:1px solid {line};border-radius:12px;padding:9px 14px;}}
-        QMenu {{background:{panel};border:1px solid {line};padding:8px;border-radius:14px;}}
-        QPushButton#popupItem {{background:transparent;border:0;border-radius:11px;text-align:left;padding:9px 14px;}}
+        QMenu {{background:{panel};border:1px solid {line};menu-scrollable:1;padding:4px;border-radius:14px;}}
+        QPushButton#popupItem {{background:transparent;border:0;border-radius:11px;text-align:left;padding:5px 12px;}}
         QPushButton#popupItem:hover {{background:{accent};}}
         QPushButton#popupItem:pressed {{background:{line};}}
         QPushButton:focus,QToolButton:focus,QComboBox:focus,QSpinBox:focus {{border:1px solid {muted};}}
         QToolButton:disabled:hover {{background:transparent;}}
-        QMenu::item {{padding:9px 26px;border-radius:6px;}}
+        QMenu::item {{padding:5px 22px;border-radius:6px;}}
         QMenu::item:selected,QListWidget::item:selected {{background:{accent};color:{fg};}}
         QListWidget::item {{padding:10px;}}
         QScrollBar:vertical {{background:transparent;width:9px;margin:4px 0;}}

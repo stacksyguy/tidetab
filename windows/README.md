@@ -1,4 +1,4 @@
-# v0.52.0-dev.6 — Home search and session tools
+# v0.52.0-dev.8 — Home search and session tools
 
 - Live search suggestions on TideTab Home using the same search provider and privacy setting as the address bar. Local suggestions remain available offline; private mode never sends partial queries. Use arrow keys, Enter, Escape or click.
 - Library → Recently closed tabs lists up to 30 manually closed web tabs in the current browsing session. Reopen retains pin/group information where available. Automatically archived tabs and saved closed groups remain in their own shelves. Clearing browsing history also clears the recent list.
@@ -44,3 +44,9 @@ Dev.5: normal Inno file installation, visible PowerShell, explicit exit code and
 - F11 browser fullscreen, website fullscreen, top-edge controls.
 - Ctrl+P print preview, PDF export, native printing.
 - Temporary download tabs close after acceptance while their underlying view stays alive until the download finishes. Popup self-close and explicit Google website sign-in cleanup are supported conservatively. System-browser OAuth tabs cannot be closed by TideTab.
+
+## dev.7
+- Compact scrollable toolbar menus.
+- Verified native TLS trust where truststore is installed, otherwise default SSL trust plus certifi when available. Windows/macOS installers provision these packages. Linux users may install distribution truststore/certifi packages; existing system trust remains supported.
+- Password manager and explicit Fill saved login actions in the main menu, for the current HTTPS site only. One login per origin/profile, OS keyring required, no private mode, no cloud sync, no automatic capture or submission. Linux requires secret-tool and an unlocked keyring.
+- Install manually to provision new TLS dependencies; old updater cannot repair its own failed connection.

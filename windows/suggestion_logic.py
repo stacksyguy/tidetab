@@ -1,7 +1,8 @@
 """Privacy-aware search completion helpers; no browser dependencies."""
 import json, re
 from urllib.parse import quote_plus, urlsplit
-from urllib.request import Request, build_opener, HTTPRedirectHandler
+from urllib.request import Request, build_opener, HTTPRedirectHandler, HTTPSHandler
+from secure_http import verified_context
 
 ENDPOINTS = {
     'Google': 'https://suggestqueries.google.com/complete/search?client=firefox&ie=UTF-8&q=',
@@ -37,7 +38,7 @@ class NoRedirect(HTTPRedirectHandler):
 def fetch_suggestions(engine, text):
     if not remote_eligible(text,engine): return []
     url=ENDPOINTS[engine]+quote_plus(text.strip())
-    with build_opener(NoRedirect()).open(Request(url,headers={'User-Agent':'TideTab/0.52','Accept':'application/json'}),timeout=4) as response:
+    with build_opener(NoRedirect(), HTTPSHandler(context=verified_context())).open(Request(url,headers={'User-Agent':'TideTab/0.52','Accept':'application/json'}),timeout=4) as response:
         raw=response.read(128*1024+1)
     if len(raw)>128*1024: return []
     return parse_suggestions(raw)

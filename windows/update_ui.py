@@ -37,6 +37,7 @@ class Updates(QObject):
         if QApplication.activeModalWidget(): QTimer.singleShot(1000,lambda:self.complete(result)); return
         self.busy=False; kind,value,error,manual=result
         if error:
+            if 'CERTIFICATE_VERIFY_FAILED' in str(error): error=str(error)+'\n\nHTTPS verification failed. Check Windows root certificates, your system clock, and any HTTPS-inspecting proxy. Install the newest TideTab package manually if needed.'
             if manual or kind=='download': QMessageBox.warning(self.host,'TideTab update',error)
             return
         if kind=='check':
