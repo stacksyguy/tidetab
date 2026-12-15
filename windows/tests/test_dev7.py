@@ -11,7 +11,7 @@ class PasswordTests(unittest.TestCase):
  def test_profile_scope(self): self.assertNotEqual(credential_id(Path('/a'),'https://example.com'),credential_id(Path('/b'),'https://example.com'))
  def test_site_scope(self): self.assertNotEqual(credential_id(Path('/a'),'https://example.com'),credential_id(Path('/a'),'https://other.example'))
  def test_roundtrip(self):
-  vault=Mock();write_credential(vault,'id','user','  secret  ');vault.return_value=vault.call_args.args[2];self.assertEqual(read_credential(vault,'id')['password'],'  secret  ')
+  vault=Mock(return_value=None);write_credential(vault,'id','user','  secret  ');vault.return_value=vault.call_args.args[2];self.assertEqual(read_credential(vault,'id')['password'],'  secret  ')
  def test_no_fallback(self):
   with self.assertRaises(RuntimeError):write_credential(Mock(side_effect=RuntimeError()),'id','u','p')
  def test_empty(self):

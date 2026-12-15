@@ -27,6 +27,7 @@ from home_suggestions import HomeSuggestions
 from recent_tabs import RecentTabs
 from desktop_tools import DesktopTools
 from password_tools import PasswordTools
+from lens_tools import LensTools
 from session_logic import saved_url, active_view
 from site_controls import SiteControls
 from cloud_sync import CloudSync
@@ -291,7 +292,7 @@ class TabDeck(QWidget):
     currentChanged=__import__('PyQt6.QtCore',fromlist=['pyqtSignal']).pyqtSignal(int)
     tabCloseRequested=__import__('PyQt6.QtCore',fromlist=['pyqtSignal']).pyqtSignal(int)
     def __init__(self):
-        super().__init__(); self.layout_=QVBoxLayout(self); self.layout_.setContentsMargins(0,0,0,0); self.layout_.setSpacing(0); self.strip=QHBoxLayout(); self.strip.setContentsMargins(8,4,8,0); self.strip.setSpacing(0); self.strip_host=QWidget(); self.strip_host.setFixedHeight(40); self.strip_host.setLayout(self.strip); self.layout_.addWidget(self.strip_host); self.stack=QStackedWidget(); self.layout_.addWidget(self.stack,1)
+        super().__init__(); self.layout_=QVBoxLayout(self); self.layout_.setContentsMargins(0,0,0,0); self.layout_.setSpacing(0); self.strip=QHBoxLayout(); self.strip.setContentsMargins(8,4,8,0); self.strip.setSpacing(0); self.strip_host=QWidget(); self.strip_host.setFixedHeight(40); self.strip_host.setLayout(self.strip); self.layout_.addWidget(self.strip_host); self.stack=QStackedWidget(); self.content_splitter=QSplitter(Qt.Orientation.Horizontal); self.content_splitter.setChildrenCollapsible(False); self.content_host=QWidget(); self.content_layout=QVBoxLayout(self.content_host); self.content_layout.setContentsMargins(0,0,0,0); self.content_layout.setSpacing(0); self.content_layout.addWidget(self.stack,1); self.content_splitter.addWidget(self.content_host); self.layout_.addWidget(self.content_splitter,1)
     def setTabBar(self,b):
         self.b=b; self.strip.addWidget(b,0,Qt.AlignmentFlag.AlignLeft); b.currentChanged.connect(self.select); b.tabCloseRequested.connect(self.tabCloseRequested); b.tabMoved.connect(self.move)
     def select(self,i):
@@ -475,7 +476,7 @@ class DownloadButton(QToolButton):
             total=sum(max(0,r.totalBytes()) for r in active); received=sum(r.receivedBytes() for r in active); p.setPen(QPen(QColor('#69d9c6'),2)); p.drawArc(QRectF(2,2,28,28),90*16,-int(360*16*min(1,received/total)) if total else -90*16)
         p.end()
 
-class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation, SiteControls, RecentTabs, DesktopTools, PasswordTools):
+class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevToolsMixin, Essentials, Completion, ChromeTabTools, ChromeNavigation, SiteControls, RecentTabs, DesktopTools, PasswordTools, LensTools):
     def __init__(self, root, host, restore_switch=False):
         super().__init__(host.pages); self.setWindowFlags(Qt.WindowType.Widget); self.host=host; self.root=root; self.state_file=root/'state.json'; self.retiring=False; self.state=json.loads(json.dumps(DEFAULT))
         try:
@@ -501,7 +502,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             self.profile.setPersistentStoragePath(str(self.root/'profile')); self.profile.setCachePath(str(self.root/'cache')); self.profile.setPersistentCookiesPolicy(QWebEngineProfile.PersistentCookiesPolicy.ForcePersistentCookies)
         self.profile.setPersistentPermissionsPolicy(QWebEngineProfile.PersistentPermissionsPolicy.AskEveryTime)
         self.blocker=Blocker(self.state); self.profile.setUrlRequestInterceptor(self.blocker); self.profile.downloadRequested.connect(self.download)
-        self.setWindowTitle('TideTab v0.52.0-dev.8'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
+        self.setWindowTitle('TideTab v0.52.0-dev.12'+(' · Private' if PRIVATE else '')); self.resize(1250,800)
         self.tabs=TabDeck(); self.fluid=FluidTabs(); self.tabs.setTabBar(self.fluid); self.tabs.setTabsClosable(True); self.tabs.setMovable(True); self.tabs.setTabPosition(QTabWidget.TabPosition.North); self.tabs.setDocumentMode(True); self.tabs.tabBar().setExpanding(False); self.tabs.tabBar().setElideMode(Qt.TextElideMode.ElideRight); self.setCentralWidget(self.tabs)
         self.tabs.tabCloseRequested.connect(self.close_tab); self.tabs.currentChanged.connect(self.changed)
         self.bar=QToolBar(); self.bar.setMovable(False); self.bar.setFloatable(False); self.bar.setIconSize(__import__('PyQt6.QtCore',fromlist=['QSize']).QSize(20,20)); self.tabs.layout_.insertWidget(1,self.bar); self.tabs.setCornerWidget(QToolButton()); self.tabs.cornerWidget().setText("+"); self.tabs.cornerWidget().setFixedSize(32,32); self.tabs.cornerWidget().setToolTip("New tab"); self.tabs.cornerWidget().clicked.connect(lambda:self.new_tab(self.home_url())); self.tabs.setCornerWidget(self.tabs.cornerWidget())
@@ -510,6 +511,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         for label,fn in [('Back',lambda:self.current() and self.current().back()),('Forward',lambda:self.current() and self.current().forward()),('Reload',lambda:self.current() and self.current().reload()),('Home',self.home),('New tab',lambda:self.new_tab(self.home_url()))]:
             self.nav_actions[label]=self.bar.addAction(label,fn)
         self.address=QLineEdit(); self.address.setClearButtonEnabled(False); self.address.setMinimumWidth(100); self.address.setPlaceholderText('Search or enter an address'); self.address.returnPressed.connect(self.navigate); self.bar.addWidget(self.address); self.suggestion_model=QStringListModel(self); self.completer=QCompleter(self.suggestion_model,self); self.completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive); self.completer.setFilterMode(Qt.MatchFlag.MatchContains); self.address.setCompleter(self.completer); self.omnibox=Omnibox(self); self.address.textEdited.connect(self.omnibox.edit)
+        self.nav_actions['TideLens']=self.bar.addAction('TideLens',self.open_lens); self.nav_actions['TideLens'].setToolTip('TideLens — select a region to analyze'); self.nav_actions['TideLens'].setVisible(not PRIVATE)
         self.nav_actions['Save']=self.bar.addAction('Save',self.bookmark)
         self.download_button=DownloadButton(self); self.bar.addWidget(self.download_button); self.download_button.clicked.connect(self.download_manager); self.download_popup=None
         self.menu_buttons={}; self.menus={}
@@ -525,7 +527,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         for button in self.bar.findChildren(QToolButton)+[self.tabs.cornerWidget()]:
             button.setCursor(Qt.CursorShape.PointingHandCursor); button._motion=HoverOverlay(button,self)
         self.nav_actions['New tab'].setVisible(False)
-        self.init_essentials(); self.menus['Menu'].add_item('Site permissions',self.manage_site_permissions); self.menus['Menu'].add_item('Password manager',self.manage_password); self.menus['Menu'].add_item('Fill saved login',self.fill_password); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
+        self.init_essentials(); self.menus['Menu'].add_item('Site permissions',self.manage_site_permissions); self.menus['Menu'].add_item('Password manager',self.manage_password); self.menus['Menu'].add_item('Saved passwords',self.password_library); self.menus['Menu'].add_item('TideLens settings',self.configure_lens); self.menus['Menu'].add_item('Fill saved login',self.fill_password); self.init_completion(); self.init_groups(); self.init_account_toolbar(self.root, PRIVATE); self.close_button=WindowCloseButton(self); self.close_button.setObjectName("browserClose"); self.close_button.setFixedSize(32,32); self.close_button.setText("×"); self.close_button.setToolTip("Close browser window"); self.close_button.setAccessibleName("Close browser window"); self.close_button.setCursor(Qt.CursorShape.PointingHandCursor); self.close_button.clicked.connect(self.host.close); self.install_window_controls(); self.apply_theme(); urls=list(self.state['tabs']) if restore_switch or self.state.get("restore_tabs",True) else []; self.restoring=True
         restored_views=[]
         saved_pins=self.state.get('pinned_tabs',[])
         if not isinstance(saved_pins,list):saved_pins=[]
@@ -816,12 +818,12 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         if getattr(self,"_fullscreen_saved",None) is not None:self.exit_fullscreen()
         if self.split_view is not None:
             if getattr(self,"dev_target",None) is not None and self.split_view.isAncestorOf(self.dev_target): self.detach_devtools(); self.dev_dock.hide()
-            splitter=self.splitter; self.tabs.stack.setParent(self.tabs); self.tabs.layout_.replaceWidget(splitter,self.tabs.stack); self.tabs.stack.show(); self.split_view.deleteLater(); splitter.deleteLater(); self.split_view=None; return
+            splitter=self.splitter; self.tabs.stack.setParent(self.tabs.content_host); self.tabs.content_layout.replaceWidget(splitter,self.tabs.stack); self.tabs.stack.show(); self.split_view.deleteLater(); splitter.deleteLater(); self.split_view=None; return
         url,ok=QInputDialog.getText(self,'Split screen','Second website or search:',text=self.home_url())
         if not ok or not url.strip(): return
         url=url.strip()
         if not url.startswith(('https://','http://')): url=ENGINES.get(self.state['engine'],self.state['custom']).replace('{query}',quote_plus(url))
-        self.splitter=QSplitter(Qt.Orientation.Horizontal); self.tabs.layout_.replaceWidget(self.tabs.stack,self.splitter); self.splitter.addWidget(self.tabs.stack)
+        self.splitter=QSplitter(Qt.Orientation.Horizontal); self.tabs.content_layout.replaceWidget(self.tabs.stack,self.splitter); self.splitter.addWidget(self.tabs.stack)
         pane=QWidget(); layout=QVBoxLayout(pane); layout.setContentsMargins(0,0,0,0); address=QLineEdit(url); layout.addWidget(address); view=View(self); self.split_view=pane; layout.addWidget(view,1); self.splitter.addWidget(pane); self.splitter.setSizes([self.width()//2,self.width()//2]); self.style_page(view)
         def navigate_side():
             text=address.text().strip(); target=text if text.startswith(('https://','http://')) else ENGINES.get(self.state['engine'],self.state['custom']).replace('{query}',quote_plus(text)); view.setUrl(QUrl(target))
@@ -918,7 +920,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 if not enabled:
                     w.anim.stop(); w.step(float(w.isChecked()))
         motion.toggled.connect(update_switch_motion)
-        f=section('About TideTab','Version 0.52.0-dev.8 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
+        f=section('About TideTab','Version 0.52.0-dev.12 · Fluid UI · Qt WebEngine'); f.addRow(QLabel('Ctrl+F  Find in page\nCtrl+Shift+T  Reopen closed tab\nCtrl+H  History\nCtrl+T  New tab'))
         def switch(i):
             if not 0 <= i < stack.count(): return
             for j in range(stack.count()):
@@ -1021,7 +1023,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
         QStatusBar {{background:{bg};color:{muted};}}
         """)
         for menu in self.menus.values(): menu.setStyleSheet(self.styleSheet())
-        paths={'Back':[[(14,5),(7,12),(14,19)]],'Forward':[[(10,5),(17,12),(10,19)]],'Reload':[[(19,8),(19,3)],[(19,8),(14,8)],[(19,8),(15,4),(9,4),(5,8),(5,15),(9,19),(15,19),(19,15)]],'Home':[[(3,11),(12,3),(21,11)],[(6,9),(6,21),(18,21),(18,9)],[(10,21),(10,14),(14,14),(14,21)]],'New tab':[[(12,4),(12,20)],[(4,12),(20,12)]],'Save':[[(6,3),(18,3),(18,21),(12,16),(6,21),(6,3)]],'Library':[[(4,4),(8,4),(8,20),(4,20),(4,4)],[(11,4),(15,4),(15,20),(11,20),(11,4)],[(17,5),(20,4),(23,19),(20,20),(17,5)]],'Workspace':[[(3,4),(10,4),(10,10),(3,10),(3,4)],[(14,4),(21,4),(21,10),(14,10),(14,4)],[(3,14),(10,14),(10,20),(3,20),(3,14)],[(14,14),(21,14),(21,20),(14,20),(14,14)]],'Developer':[[(8,6),(3,12),(8,18)],[(16,6),(21,12),(16,18)],[(14,4),(10,20)]],'Menu':[[(5,6),(19,6)],[(5,12),(19,12)],[(5,18),(19,18)]]}
+        paths={'TideLens':[[(12,2),(14.5,9.5),(22,12),(14.5,14.5),(12,22),(9.5,14.5),(2,12),(9.5,9.5),(12,2)]],'Back':[[(14,5),(7,12),(14,19)]],'Forward':[[(10,5),(17,12),(10,19)]],'Reload':[[(19,8),(19,3)],[(19,8),(14,8)],[(19,8),(15,4),(9,4),(5,8),(5,15),(9,19),(15,19),(19,15)]],'Home':[[(3,11),(12,3),(21,11)],[(6,9),(6,21),(18,21),(18,9)],[(10,21),(10,14),(14,14),(14,21)]],'New tab':[[(12,4),(12,20)],[(4,12),(20,12)]],'Save':[[(6,3),(18,3),(18,21),(12,16),(6,21),(6,3)]],'Library':[[(4,4),(8,4),(8,20),(4,20),(4,4)],[(11,4),(15,4),(15,20),(11,20),(11,4)],[(17,5),(20,4),(23,19),(20,20),(17,5)]],'Workspace':[[(3,4),(10,4),(10,10),(3,10),(3,4)],[(14,4),(21,4),(21,10),(14,10),(14,4)],[(3,14),(10,14),(10,20),(3,20),(3,14)],[(14,14),(21,14),(21,20),(14,20),(14,14)]],'Developer':[[(8,6),(3,12),(8,18)],[(16,6),(21,12),(16,18)],[(14,4),(10,20)]],'Menu':[[(5,6),(19,6)],[(5,12),(19,12)],[(5,18),(19,18)]]}
         for name,lines in paths.items():
             pix=QPixmap(48,48); pix.fill(Qt.GlobalColor.transparent); painter=QPainter(pix); painter.setRenderHint(QPainter.RenderHint.Antialiasing); painter.scale(2,2); pen=QPen(QColor(fg),1.7); pen.setCapStyle(Qt.PenCapStyle.RoundCap); pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin); painter.setPen(pen)
             for points in lines:
@@ -1047,6 +1049,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
             QMessageBox.warning(self,'Switch profile','Browsing data could not be saved. The current profile will stay open.'); return False
         return True
     def retire(self):
+        self.close_lens()
         self.retiring=True; self.restoring=True; self._session_timer.stop(); self.home_suggestions.timer.stop(); self.timer.stop(); self.fluid.anim.stop(); self.wave.reset()
         if hasattr(self,'account_timer'):self.account_timer.stop()
         if hasattr(self,'sync_timer'):self.sync_timer.stop()
@@ -1057,7 +1060,7 @@ class Browser(QMainWindow, TabGroups, BookmarkTools, CloudSync, Extras, DevTools
                 view.blockSignals(True); view.stop(); sip.delete(view)
         self.profile.setUrlRequestInterceptor(None)
         sip.delete(self.profile)
-    def closeEvent(self,event): self.detach_devtools(); self.save(); super().closeEvent(event)
+    def closeEvent(self,event): self.close_lens(); self.detach_devtools(); self.save(); super().closeEvent(event)
 
 class BrowserWindow(QMainWindow):
     def __init__(self,root):
@@ -1106,7 +1109,7 @@ class BrowserWindow(QMainWindow):
             event.ignore(); return
         self.pending=None
         if self.browser is not None:
-            self.browser.detach_devtools(); self.browser.save()
+            self.browser.close_lens(); self.browser.detach_devtools(); self.browser.save()
         super().closeEvent(event)
 
 if __name__=='__main__':

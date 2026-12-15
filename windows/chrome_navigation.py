@@ -19,7 +19,7 @@ class ChromeNavigation:
         for glyph,tip,fn in [('↑','Previous match (Shift+Enter)',lambda:self._run_find(True)),('↓','Next match (Enter)',lambda:self._run_find()),('×','Close find (Esc)',self._close_find)]:
             button=QToolButton(); button.setText(glyph); button.setToolTip(tip); button.setAccessibleName(tip); button.setFixedSize(30,30); button.clicked.connect(lambda checked=False,f=fn:f()); row.addWidget(button)
         host=QWidget(self.tabs); layout=QHBoxLayout(host); layout.setContentsMargins(6,3,10,3); layout.addStretch(1); layout.addWidget(self._find_bar); self._find_host=host
-        self.tabs.layout_.insertWidget(self.tabs.layout_.indexOf(self.tabs.stack),host); host.hide()
+        self.tabs.layout_.insertWidget(self.tabs.layout_.indexOf(self.tabs.content_splitter),host); host.hide()
         self._find_query.textChanged.connect(lambda _:self._run_find())
         self._find_query.returnPressed.connect(self._run_find)
         self._find_shortcuts=[]

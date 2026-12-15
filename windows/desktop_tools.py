@@ -68,6 +68,7 @@ class DesktopTools:
     def _apply_fullscreen(self):
         active=restored_mode(self._browser_full,self._site_full is not None)
         if active and self._fullscreen_saved is None:
+            self.close_lens()
             dock=getattr(self,'dev_dock',None)
             self._fullscreen_saved=(self.host.windowState(),self.statusBar().isHidden(),bool(dock and dock.isVisible()),bool(self.split_view and self.split_view.isVisible()))
             if not self._find_host.isHidden(): self._close_find()

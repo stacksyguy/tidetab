@@ -16,16 +16,32 @@ def credential_id(profile, origin):
     if secure_origin(origin) != origin: raise ValueError('An HTTPS origin is required.')
     return 'web-password:' + hashlib.sha256((str(profile.resolve())+'\0'+origin).encode()).hexdigest()
 
-def read_credential(vault, key):
+def read_accounts(vault, key):
     raw = vault('lookup', key)
-    if not raw: return None
-    entry = json.loads(raw)
-    if not isinstance(entry, dict) or not isinstance(entry.get('username'), str) or not isinstance(entry.get('password'), str): raise ValueError('Invalid credential record.')
-    return entry
+    if not raw: return []
+    data = json.loads(raw)
+    rows = data.get('accounts') if isinstance(data,dict) and 'accounts' in data else [data]
+    if not isinstance(rows,list) or not rows or len(rows)>100: raise ValueError('Invalid credential record.')
+    if any(not isinstance(r,dict) or not isinstance(r.get('username'),str) or not isinstance(r.get('password'),str) or not r['password'] for r in rows): raise ValueError('Invalid credential record.')
+    if len({r['username'] for r in rows})!=len(rows): raise ValueError('Duplicate credential record.')
+    return rows
 
-def write_credential(vault, key, username, password):
+def read_credential(vault,key):
+    rows=read_accounts(vault,key)
+    return rows[0] if rows else None
+
+def write_credential(vault,key,username,password):
     if not password: raise ValueError('Password cannot be empty.')
-    vault('store', key, json.dumps({'username':username,'password':password}, ensure_ascii=True))
+    rows=read_accounts(vault,key)
+    rows=[r for r in rows if r['username']!=username]+[{'username':username,'password':password}]
+    if len(rows)>100:raise ValueError('Too many accounts for this website.')
+    vault('store',key,json.dumps({'accounts':rows},ensure_ascii=True))
+
+def delete_account(vault,key,username):
+    rows=[r for r in read_accounts(vault,key) if r['username']!=username]
+    if rows:vault('store',key,json.dumps({'accounts':rows},ensure_ascii=True))
+    else:vault('clear',key)
+    return bool(rows)
 
 def fill_script(origin, username, password):
     # Run only in the main frame, on an explicitly selected HTTPS origin.

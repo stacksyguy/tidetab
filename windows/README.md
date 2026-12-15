@@ -1,4 +1,4 @@
-# v0.52.0-dev.8 — Home search and session tools
+# v0.52.0-dev.12 — Home search and session tools
 
 - Live search suggestions on TideTab Home using the same search provider and privacy setting as the address bar. Local suggestions remain available offline; private mode never sends partial queries. Use arrow keys, Enter, Escape or click.
 - Library → Recently closed tabs lists up to 30 manually closed web tabs in the current browsing session. Reopen retains pin/group information where available. Automatically archived tabs and saved closed groups remain in their own shelves. Clearing browsing history also clears the recent list.
@@ -50,3 +50,23 @@ Dev.5: normal Inno file installation, visible PowerShell, explicit exit code and
 - Verified native TLS trust where truststore is installed, otherwise default SSL trust plus certifi when available. Windows/macOS installers provision these packages. Linux users may install distribution truststore/certifi packages; existing system trust remains supported.
 - Password manager and explicit Fill saved login actions in the main menu, for the current HTTPS site only. One login per origin/profile, OS keyring required, no private mode, no cloud sync, no automatic capture or submission. Linux requires secret-tool and an unlocked keyring.
 - Install manually to provision new TLS dependencies; old updater cannot repair its own failed connection.
+
+## TideLens experimental
+Open Menu → TideLens settings, choose Gemini and enter your own API key, or choose Ollama and run a local vision model (e.g. `ollama pull qwen3-vl:2b`). Click TideLens in the toolbar, drag over the page, review the crop and approve each request. No key or screenshot is written to browser settings. Private windows disable TideLens. Free-tier availability depends on your provider project.
+
+Saved passwords: Menu → Saved passwords lists indexed origins for this profile and permits editing/deletion. Older logins are indexed when opened in Password manager. Automatic login capture is not enabled.
+
+- TideLens: in-page selector and resizable right-side panel, formatted responses, explicit send consent.
+
+## dev.11 hotfix
+- Fix TideLens selection overlay rounded rectangle painter arguments.
+- Add regression check for both rounded rectangle overloads.
+
+## dev.11 hotfix
+- Fix TideLens selection overlay rounded rectangle painter arguments.
+- Add regression check for both rounded rectangle overloads.
+
+## dev.12
+- Multiple accounts per HTTPS origin with explicit selection and secure vault migration.
+- TideLens related web search: AI-generated search terms, reviewed before opening Google Search. Not reverse image matching.
+- Automatic password capture is not enabled.
